@@ -40,7 +40,7 @@ class ClimateSpec:
     name: str
     temp_menu: str       # T_ live room temperature
     setpoint_menu: str   # T_ live active setpoint (reflects schedule or override)
-    mode_menu: str       # U_ zone mode (2 = Manuel, 3 = Chauffage programmé)
+    mode_menu: str       # U_ zone mode (0 = off, 2 = Manuel, 3 = Chauffage programmé)
     min_temp: float = 10.0
     max_temp: float = 30.0
     step: float = 0.5

@@ -34,13 +34,27 @@ helpers per resource. Small, low-risk refactor.
 **Confirmed format** (data in the body, field 5001), one entry per zone:
 
 ```
-entry { 1: zone, 2: enable(1/0), 3: temp*10, 4: end-epoch (absolute seconds) }
+entry { 1: zone, 2: enable(1/0), 3: temp*10, 4: end (device time, see below) }
 ```
 
 Captured write of "zone 1, 18 °C": body `0a0d 0801 1001 18b401 20a0cd83d706`
 (zone=1, enable=1, temp=180, end=1793124000) — reproduced byte-for-byte. The GET
 (metric `Z=<zone>`) reads it back in the same shape; the device reverts on its own
-at the end epoch (standard Unix time, so `end = now + duration`).
+at the end time.
+
+**End times are device time, not Unix time:** the local wall clock stored as if it
+were UTC, so 17:00 in Paris is the Unix value of 17:00 UTC (`clock.py`). Measured
+live on 2026-11-04, in CET, against the gateway:
+- Holds end 1 to 2 minutes after their end time (97 s and 98 s after, in two timed
+  runs), and the end reads back cut to the minute.
+- A hold whose end time is already past is cancelled within a second.
+- A hold set over Zigbee ends 3 hours after the write (timed once, and the end time
+  read back on later ones).
+- Holiday ended 2 min 38 s after its end time. An end time already past was accepted
+  and ended 4 minutes later. Both ended at :37 of a 5-minute step, so holiday may
+  only be checked every 5 minutes (two samples).
+
+Not measured in summer time; the offset there is assumed to be 2 hours.
 
 **Implemented** (`custom_components/ariston_local/`):
 - `override.py`: build/parse the Func/Der body.
@@ -65,9 +79,9 @@ Remaining: capture zones 2/3 `T_` codes to extend `entities.CLIMATES`.
 ## 2. Holidays / absence mode — DONE (native `Func/SpecF`)
 
 **Confirmed format** (data in the metrics, not a body): a PUT `Func/SpecF` with
-`Mode=4` (holiday) and `T=<end-epoch>` (absolute Unix seconds) enables it; the
+`Mode=4` (holiday) and `T=<end>` (device time, see section 1) enables it; the
 reply is `response.code 200`. Captured "until 27/10/2026" → `Mode=4,
-T=1793145540` (= 2026-10-27 23:59 UTC). Idle is `Mode=1, T=0` (so clear = Mode 1,
+T=1793145540` (= 23:59 local). Idle is `Mode=1, T=0` (so clear = Mode 1,
 T 0). The device returns to normal on its own at the end.
 
 **Implemented** (`custom_components/ariston_local/`):

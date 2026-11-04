@@ -4,6 +4,19 @@ All notable changes to the `ariston_local` Home Assistant integration. Versions
 follow the `manifest.json` version. Format based on
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.16.1] - 2026-11-04
+### Fixed
+- A zone turned off over Zigbee (zone mode 0, active setpoint 5 °C) showed as
+  `heat` on the climate card, and as idle or heating from its temperatures. It
+  now shows as `off`. Off is displayed only: it isn't offered as a choice,
+  because writing it from the gateway side hasn't been tried.
+- **Holds and holidays ended early.** The device's end times hold the local wall
+  clock, not Unix time, so in CET they ended an hour early: the default 3-hour
+  hold lasted 2 hours, and a hold of an hour or less was cancelled at once. The
+  hold and holiday `until` attributes and "Holiday until" showed the end an hour
+  late. Holds and holidays set after this update end at the time you asked for,
+  within about 2 minutes for holds and possibly up to 5 for holidays.
+
 ## [0.16.0] - 2026-10-28
 ### Fixed
 - **The lifetime energy totals never counted anything** (stuck at 0, e.g. a
@@ -185,6 +198,7 @@ Internal restructuring; entities and their ids are unchanged.
   `Menu/Par` protocol): config flow, number / select / switch / sensor entities,
   and a batched polling coordinator.
 
+[0.16.1]: https://github.com/TheoLeCalvar/ariston-gateway-local-control/releases/tag/v0.16.1
 [0.16.0]: https://github.com/TheoLeCalvar/ariston-gateway-local-control/releases/tag/v0.16.0
 [0.15.0]: https://github.com/TheoLeCalvar/ariston-gateway-local-control/releases/tag/v0.15.0
 [0.14.0]: https://github.com/TheoLeCalvar/ariston-gateway-local-control/releases/tag/v0.14.0

@@ -20,6 +20,7 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
+from custom_components.ariston_local.clock import to_device as _device_time
 from custom_components.ariston_local.const import DOMAIN
 
 MAC = "AABBCCDDEEFF"
@@ -61,6 +62,7 @@ class FakeGateway:
                       (6, 2): [1000, 2000], (9, 2): [500],
                       (6, 4): [3000, 4000], (9, 4): [700]}
         self.stats_fail = False
+        self.values: dict[str, int] = {}    # per-code reads, default 200 below
         FakeGateway.instances.append(self)
 
     # lifecycle
@@ -73,7 +75,8 @@ class FakeGateway:
     # reads
     def read(self, codes, timeout=8):
         self.reads += 1
-        return {code: 200 for code in codes}   # setpoints decode to 20.0 °C
+        # setpoints decode to 20.0 °C unless a test sets the code
+        return {code: self.values.get(code, 200) for code in codes}
 
     def read_stats(self, timeout=8):
         if self.stats_fail:
@@ -228,12 +231,12 @@ async def test_climate_hold_uses_override_duration(hass, fake_gateway):
         {"entity_id": _entity_id(hass, entry, f"{MAC}_override_hours"), "value": 5},
         blocking=True)
     climate = _entity_id(hass, entry, f"{MAC}_climate_zone1")
-    before = datetime.now(timezone.utc).timestamp()
+    before = dt_util.now()
     await hass.services.async_call(
         "climate", "set_temperature", {"entity_id": climate, "temperature": 21},
         blocking=True)
     assert ("set_override", 1, 21.0) in gw.calls
-    assert abs(gw.override_end - (before + 5 * 3600)) < 60
+    assert abs(gw.override_end - _device_time(before + timedelta(hours=5))) < 60
 
     await hass.services.async_call(
         "climate", "set_hvac_mode", {"entity_id": climate, "hvac_mode": "auto"},
@@ -242,19 +245,61 @@ async def test_climate_hold_uses_override_duration(hass, fake_gateway):
     assert ("clear_override", 1) in gw.calls       # back on the schedule now
 
 
-async def test_holiday_datetime(hass, fake_gateway):
+async def test_climate_shows_a_zone_turned_off_elsewhere(hass, fake_gateway):
     entry, gw = await _setup(hass)
-    until = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=3)
+    climate = _entity_id(hass, entry, f"{MAC}_climate_zone1")
+    gw.values["U_0.0"] = 3
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    state = hass.states.get(climate)
+    assert state.state == "auto"
+    assert "off" not in state.attributes["hvac_modes"]  # not offered as a choice
+
+    gw.values["U_0.0"] = 0                              # e.g. system_mode off over Zigbee
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    state = hass.states.get(climate)
+    assert state.state == "off"
+    assert "off" in state.attributes["hvac_modes"]
+    assert state.attributes["hvac_action"] == "off"
+
+    await hass.services.async_call(                     # can be brought back from here
+        "climate", "set_hvac_mode", {"entity_id": climate, "hvac_mode": "auto"},
+        blocking=True)
+    assert ("write", "U_0.0", 3) in gw.calls
+
+
+async def test_holiday_datetime(hass, fake_gateway):
+    await hass.config.async_set_time_zone("Europe/Paris")
+    entry, gw = await _setup(hass)
+    holiday = _entity_id(hass, entry, f"{MAC}_holiday_until")
+    until = datetime(2030, 1, 15, 22, 59, tzinfo=timezone.utc)  # 23:59 in Paris
     await hass.services.async_call(
         "datetime", "set_value",
-        {"entity_id": _entity_id(hass, entry, f"{MAC}_holiday_until"),
-         "datetime": until.isoformat()}, blocking=True)
-    assert ("set_holiday", int(until.timestamp())) in gw.calls
+        {"entity_id": holiday, "datetime": until.isoformat()}, blocking=True)
+    device_time = int(datetime(2030, 1, 15, 23, 59, tzinfo=timezone.utc).timestamp())
+    assert ("set_holiday", device_time) in gw.calls
+    await hass.async_block_till_done()
+    assert dt_util.parse_datetime(hass.states.get(holiday).state) == until
+
+
+async def test_override_until_is_the_real_end_time(hass, fake_gateway):
+    await hass.config.async_set_time_zone("Europe/Paris")
+    entry, gw = await _setup(hass)
+    # The gateway's reply to a 19 °C hold that ended at 16:18 in Paris.
+    gw.holds = {1: {"zone": 1, "enabled": True, "temp": 19.0, "end": 1793809080}}
+    await entry.runtime_data.override.async_refresh()
+    await hass.async_block_till_done()
+    state = hass.states.get(_entity_id(hass, entry, f"{MAC}_override_z1"))
+    assert dt_util.parse_datetime(state.attributes["until"]) == datetime(
+        2026, 11, 4, 15, 18, tzinfo=timezone.utc)
 
 
 async def test_services(hass, fake_gateway):
+    await hass.config.async_set_time_zone("Europe/Paris")
     _, gw = await _setup(hass)
-    until = datetime.now(timezone.utc) + timedelta(days=2)
+    until = datetime(2030, 7, 1, 10, 0, tzinfo=timezone.utc)  # 12:00 in Paris
+    device_time = int(datetime(2030, 7, 1, 12, 0, tzinfo=timezone.utc).timestamp())
     for service, data in [
         ("set_override", {"zone": 2, "temperature": 19}),
         ("clear_override", {"zone": 2}),
@@ -265,7 +310,7 @@ async def test_services(hass, fake_gateway):
         await hass.services.async_call(DOMAIN, service, data, blocking=True)
     assert ("set_override", 2, 19.0) in gw.calls
     assert ("clear_override", 2) in gw.calls
-    assert ("set_holiday", int(until.timestamp())) in gw.calls
+    assert ("set_holiday", device_time) in gw.calls
     assert ("clear_holiday",) in gw.calls
     assert ("set_time_program", 1, 20.5, None) in gw.calls
 

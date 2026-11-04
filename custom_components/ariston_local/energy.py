@@ -21,8 +21,9 @@ this morning shows in idx 1 within its 2-hour block, and in idx 2 tomorrow.
 from __future__ import annotations
 
 try:  # package submodule (HA runtime)
-    from . import kura
+    from . import clock, kura
 except ImportError:  # top-level import (standalone tests)
+    import clock
     import kura
 
 # Typ -> (key, human label). Energy types only (Wh); runtime types omitted.
@@ -90,9 +91,7 @@ def kwh(values) -> float:
 
 def block_number(when) -> int:
     """The idx-1 block a local datetime falls in (blocks start on even local hours)."""
-    offset = when.utcoffset()
-    local = when.timestamp() + (offset.total_seconds() if offset else 0)
-    return int(local // BLOCK_SECONDS)
+    return clock.to_device(when) // BLOCK_SECONDS
 
 
 def fold_blocks(prev, new, elapsed):

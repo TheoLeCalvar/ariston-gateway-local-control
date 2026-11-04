@@ -2,7 +2,7 @@
 
 Built on the reverse-engineered Menu/Par protocol; see the repo docs/05.
 
-Layout: the pure protocol layer (kura, menu, energy, override, tprog,
+Layout: the pure protocol layer (kura, clock, menu, energy, override, tprog,
 entities) has no Home Assistant imports and is unit-tested standalone;
 gateway.py is the blocking MQTT client on top of it; coordinator.py polls it;
 runtime.py holds each entry's state and the shared write actions; the platform

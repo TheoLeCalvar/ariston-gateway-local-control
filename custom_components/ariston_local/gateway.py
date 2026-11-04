@@ -202,7 +202,7 @@ class AristonGateway:
         return override.parse_reply_body_hex(reply.get("body", ""))
 
     def set_override(self, zone, temp_c, end_epoch, timeout=8) -> int | None:
-        """Set a temporary override: hold temp_c on a zone until end_epoch."""
+        """Set a temporary override: hold temp_c on a zone until end (clock.to_device)."""
         body = override.build_der_body(zone, True, temp_c, end_epoch)
         return self._put("Func/Der", {}, timeout, body=body)
 
@@ -218,7 +218,7 @@ class AristonGateway:
         return {"mode": _metric(reply, "Mode"), "end": _metric(reply, "T")}
 
     def set_holiday(self, end_epoch, timeout=8) -> int | None:
-        """Enable holiday/absence mode until end_epoch (absolute Unix seconds)."""
+        """Enable holiday/absence mode until end_epoch (clock.to_device)."""
         return self._put("Func/SpecF", {
             "Mode": ("INT32", SPECF_HOLIDAY_MODE), "T": ("INT32", int(end_epoch))},
             timeout)

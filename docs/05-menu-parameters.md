@@ -123,7 +123,7 @@ the `REPLY` id gives these byte-for-byte mappings:
 | code | raw → label |
 |---|---|
 | `U_3` (Été/Hiver/OFF) | 0 = Été, 1 = Hiver, 2 = Chauffage seul, 5 = Arrêt |
-| `U_0.0/0.1/0.2` (zone mode) | 2 = Manuel, 3 = Chauffage programmé |
+| `U_0.0/0.1/0.2` (zone mode) | 0 = off (seen on zone 1, set over Zigbee), 2 = Manuel, 3 = Chauffage programmé |
 | `U_0.6` (position sanitaire) | 0 = Désactivé, 1 = Temporisé, 2 = Toujours active |
 | `U_6.9.2` (fonction COMFORT) | 0 = Désactivée, 1 = Temporisé, 2 = Toujours active |
 

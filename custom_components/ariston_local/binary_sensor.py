@@ -1,23 +1,22 @@
 """Binary sensors: burner/status reads, holiday mode, per-zone override active."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
 
-from . import entities
+from . import clock, entities
 from .const import SPECF_HOLIDAY_MODE
 from .entity import AristonCoordinatorEntity, AristonEntity
 from .runtime import AristonConfigEntry
 
 
-def _iso(epoch: int) -> str:
-    return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat()
+def _iso(device_time: int) -> str:
+    return clock.from_device(device_time, dt_util.get_default_time_zone()).isoformat()
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: AristonConfigEntry,

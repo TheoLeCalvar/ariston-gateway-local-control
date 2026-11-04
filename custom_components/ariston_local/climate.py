@@ -3,11 +3,11 @@
 Current temperature and active setpoint come from the live T_ reads confirmed in
 docs/05 (zone 1: T_4.3.0 room temp, T_4.3.1 active setpoint). Setting a target
 issues a timed hold (dérogation via Func/Der) that the boiler auto-reverts; the
-HVAC mode maps to the zone mode (U_0.<zone>: Manuel / Chauffage programmé).
+HVAC mode maps to the zone mode (U_0.<zone>: Manuel / Chauffage programmé / off).
 """
 from __future__ import annotations
 
-import time
+from datetime import timedelta
 
 from homeassistant.components.climate import (
     ClimateEntity,
@@ -18,15 +18,18 @@ from homeassistant.components.climate import (
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
 
-from . import entities, menu
+from . import clock, entities, menu
 from .const import SPECF_HOLIDAY_MODE
 from .entity import AristonCoordinatorEntity
 from .runtime import AristonConfigEntry, AristonRuntimeData
 
 # Zone mode (U_0.<zone>) <-> HVAC mode. 3 = Chauffage programmé (follow schedule),
-# 2 = Manuel. The device has no per-zone OFF (that is the global season mode).
-_MODE_TO_HVAC = {3: HVACMode.AUTO, 2: HVACMode.HEAT}
+# 2 = Manuel, 0 = zone off (active setpoint 5 °C, season unchanged). Off was only
+# seen set from the Zigbee side, so it is shown but can't be selected from here.
+_MODE_OFF = 0
+_MODE_TO_HVAC = {_MODE_OFF: HVACMode.OFF, 3: HVACMode.AUTO, 2: HVACMode.HEAT}
 _HVAC_TO_MODE = {HVACMode.AUTO: 3, HVACMode.HEAT: 2}
 
 
@@ -39,7 +42,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: AristonConfigEntry,
 
 class AristonClimate(AristonCoordinatorEntity, ClimateEntity):
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
-    _attr_hvac_modes = [HVACMode.AUTO, HVACMode.HEAT]
     _attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE
     # HA >= 2024.x expects these on climate entities that only support the above.
     _enable_turn_on_off_backwards_compatibility = False
@@ -99,7 +101,18 @@ class AristonClimate(AristonCoordinatorEntity, ClimateEntity):
         return _MODE_TO_HVAC.get(raw, HVACMode.HEAT)
 
     @property
+    def hvac_modes(self):
+        modes = [HVACMode.AUTO, HVACMode.HEAT]
+        # Listed only while it is the current mode: HA expects hvac_mode to be one
+        # of these, but off is not offered as a choice (see _MODE_OFF).
+        if self.hvac_mode == HVACMode.OFF:
+            modes.append(HVACMode.OFF)
+        return modes
+
+    @property
     def hvac_action(self):
+        if self.hvac_mode == HVACMode.OFF:
+            return HVACAction.OFF
         current = self.current_temperature
         target = self.target_temperature
         if current is None or target is None:
@@ -120,5 +133,6 @@ class AristonClimate(AristonCoordinatorEntity, ClimateEntity):
         temp = kwargs.get(ATTR_TEMPERATURE)
         if temp is None:
             return
-        end = int(time.time() + self._runtime.override_hours * 3600)
+        end = clock.to_device(
+            dt_util.now() + timedelta(hours=self._runtime.override_hours))
         await self._runtime.async_set_override(self._spec.zone, float(temp), end)

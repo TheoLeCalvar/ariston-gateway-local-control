@@ -4,15 +4,15 @@ Each service acts on every loaded gateway (there is normally one) through the
 same runtime actions the entities use (runtime.AristonRuntimeData)."""
 from __future__ import annotations
 
-import time
-
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 import homeassistant.helpers.config_validation as cv
+from homeassistant.util import dt as dt_util
 
+from . import clock
 from .const import DOMAIN
 from .runtime import AristonRuntimeData
 
@@ -57,7 +57,7 @@ def _runtimes(hass: HomeAssistant) -> list[AristonRuntimeData]:
 
 def async_register_services(hass: HomeAssistant) -> None:
     async def _set(call: ServiceCall) -> None:
-        end = int(time.time() + call.data["duration"].total_seconds())
+        end = clock.to_device(dt_util.now() + call.data["duration"])
         for rt in _runtimes(hass):
             await rt.async_set_override(
                 call.data["zone"], call.data["temperature"], end)
@@ -75,7 +75,7 @@ def async_register_services(hass: HomeAssistant) -> None:
             await rt.async_set_time_program(call.data["id"], **changes)
 
     async def _set_holiday(call: ServiceCall) -> None:
-        end = int(call.data["until"].timestamp())
+        end = clock.to_device(dt_util.as_local(call.data["until"]))
         for rt in _runtimes(hass):
             await rt.async_set_holiday(end)
 

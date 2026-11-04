@@ -2,13 +2,13 @@
 
 Captured format (data in the KuraPayload body, field 5001), one entry per zone:
 
-    entry { 1: zone, 2: enable(1/0), 3: temp*10, 4: end-epoch (absolute, seconds) }
+    entry { 1: zone, 2: enable(1/0), 3: temp*10, 4: end (device time, see clock.py) }
 
-e.g. override zone 1 to 18.0 °C until epoch 1793124000:
+e.g. override zone 1 to 18.0 °C until 1793124000:
     body = 0a0d 0801 1001 18b401 20a0cd83d706   (reproduced byte-for-byte)
 
 GET Func/Der (with metric Z=<zone>) reads the current override back in the same
-shape; the device reverts to the schedule on its own at the end epoch.
+shape; the device reverts to the schedule on its own at the end time.
 """
 from __future__ import annotations
 

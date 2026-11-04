@@ -37,7 +37,8 @@ catalog in [`entities.py`](entities.py):
 
 - **Climate** — a per-zone thermostat (zone 1 confirmed). Current temperature and
   active setpoint are the live `T_` reads; `AUTO`/`HEAT` map to the zone mode
-  (Chauffage programmé / Manuel). Setting a target issues a timed hold
+  (Chauffage programmé / Manuel). A zone turned off from elsewhere (over Zigbee)
+  shows as `OFF`; off can't be selected here. Setting a target issues a timed hold
   (dérogation, default 3 h, auto-reverting) — for another duration use the
   `set_override` service. Zones 2/3 are added once their `T_` codes are captured.
 

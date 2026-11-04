@@ -7,8 +7,11 @@ No Home Assistant or paho-mqtt needed. Run:
 import os
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import clock  # noqa: E402
 import kura  # noqa: E402
 import menu  # noqa: E402
 import entities  # noqa: E402
@@ -192,6 +195,28 @@ class Stat(unittest.TestCase):
         self.assertEqual(b(At(9, 30, 1)), b(At(9, 0, 1)))
         # ...whereas with a UTC clock the same instant is in the 08-10 block
         self.assertEqual(b(At(9, 30, 0)), b(At(9, 30, 1)) - 1)
+
+
+class Clock(unittest.TestCase):
+    PARIS = ZoneInfo("Europe/Paris")
+
+    def test_device_time_is_the_local_wall_clock(self):
+        # winter: the end read back from a hold created at 13:18 CET for 3 hours
+        end = datetime(2026, 11, 4, 16, 18, tzinfo=self.PARIS)
+        self.assertEqual(clock.to_device(end), 1793809080)
+        self.assertEqual(clock.from_device(1793809080, self.PARIS), end)
+        self.assertEqual(clock.from_device(1793809080, self.PARIS).utcoffset(),
+                         timedelta(hours=1))
+
+    def test_summer_time(self):
+        end = datetime(2026, 7, 1, 12, 0, tzinfo=self.PARIS)
+        self.assertEqual(clock.to_device(end),
+                         int(datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc).timestamp()))
+        self.assertEqual(clock.from_device(clock.to_device(end), self.PARIS), end)
+
+    def test_same_instant_in_another_zone_gives_that_zones_clock(self):
+        utc = datetime(2026, 11, 4, 15, 18, tzinfo=timezone.utc)
+        self.assertEqual(clock.to_device(utc.astimezone(self.PARIS)), 1793809080)
 
 
 class Override(unittest.TestCase):

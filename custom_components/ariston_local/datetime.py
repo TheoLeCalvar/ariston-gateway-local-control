@@ -6,12 +6,14 @@ Entities/Tile card, so no custom Lovelace card is needed.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 
 from homeassistant.components.datetime import DateTimeEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
 
+from . import clock
 from .const import SPECF_HOLIDAY_MODE
 from .entity import AristonCoordinatorEntity
 from .runtime import AristonConfigEntry, AristonRuntimeData
@@ -37,7 +39,7 @@ class AristonHolidayDateTime(AristonCoordinatorEntity, DateTimeEntity):
         data = self.coordinator.data or {}
         if data.get("mode") != SPECF_HOLIDAY_MODE or not data.get("end"):
             return None
-        return datetime.fromtimestamp(data["end"], tz=timezone.utc)
+        return clock.from_device(data["end"], dt_util.get_default_time_zone())
 
     async def async_set_value(self, value: datetime) -> None:
-        await self._runtime.async_set_holiday(int(value.timestamp()))
+        await self._runtime.async_set_holiday(clock.to_device(dt_util.as_local(value)))
