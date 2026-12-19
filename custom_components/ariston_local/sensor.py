@@ -82,8 +82,12 @@ class AristonSensor(AristonEntity, SensorEntity):
         if spec.device_class:
             self._attr_device_class = SensorDeviceClass(spec.device_class)
             self._attr_state_class = SensorStateClass.MEASUREMENT
+        if spec.measurement:
+            self._attr_state_class = SensorStateClass.MEASUREMENT
         if spec.counter:
             self._attr_state_class = SensorStateClass.TOTAL_INCREASING
+            self._attr_entity_category = EntityCategory.DIAGNOSTIC
+        if spec.diagnostic:
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
         if spec.icon:
             self._attr_icon = spec.icon
@@ -94,9 +98,8 @@ class AristonSensor(AristonEntity, SensorEntity):
         if raw is None:
             return None
         value, enum_label = menu.decode(self._menu, raw)
-        # Numeric sensors (temperature, ...) must never report the "N/A" label.
-        if getattr(self, "_attr_state_class", None) is not None:
-            return value
+        if value is None:  # the device's "not available": unknown, not "N/A"
+            return None
         return enum_label if enum_label is not None else value
 
 

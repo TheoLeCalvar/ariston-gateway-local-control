@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import clock  # noqa: E402
+import critical  # noqa: E402
 import identity  # noqa: E402
 import kura  # noqa: E402
 import limits  # noqa: E402
@@ -97,6 +98,11 @@ class Menu(unittest.TestCase):
     def test_to_raw(self):
         self.assertEqual(menu.to_raw(19.5, "x10"), 195)
 
+    def test_heating_curve_scales(self):
+        self.assertEqual(menu.decode("4.2.2", 140), (1.4, None))
+        self.assertEqual(menu.to_raw(1.4, "div100"), 140)
+        self.assertEqual(menu.decode("4.2.3", -50), (-5.0, None))
+
     def test_batch(self):
         batches = list(menu.batch_metrics([f"U_{i}" for i in range(20)]))
         self.assertEqual([len(b) for b in batches], [16, 4])
@@ -120,6 +126,42 @@ class EnumMappings(unittest.TestCase):
         self.assertEqual(menu.decode("6.9.2", 1), (1, "Temporisé"))
 
 
+class CriticalWrites(unittest.TestCase):
+    """Parameters that only a technician at the boiler may change."""
+
+    MANUAL = ("2.0.2", "2.2.0", "2.2.3", "2.2.8", "2.2.9", "2.3.1", "2.3.2",
+              "2.3.3", "2.3.4", "2.4.7", "2.6.0", "2.6.1", "2.6.2", "2.6.3",
+              "2.7.0", "2.7.1", "2.7.2", "2.8.0", "4.2.0", "4.2.5", "5.2.0",
+              "5.2.5", "6.2.0", "6.2.5")
+
+    def refused(self, resource, metrics, body=None):
+        with self.assertRaises(critical.CriticalWriteError):
+            critical.check_write(resource, metrics, body)
+
+    def test_blocked_under_every_prefix(self):
+        for m in self.MANUAL:
+            for prefix in ("U_", "T_", "C_U_", "C_T_", "u_"):
+                self.refused("Menu/Par", {prefix + m: ("INT32", 1)})
+
+    def test_blocked_wherever_the_code_is(self):
+        self.refused("Menu/Par", {"U_3": 1, "U_2.3.1": 50})
+        self.refused("Menu/Par", {"P1": ("STRING", "U_2.3.1")})
+        self.refused("Menu/Par/U_2.3.1", {})
+        self.refused("Menu/Par", {}, b"\x0a\x07U_2.3.1\x10\x32")
+        self.refused("Menu/Par", {"U_2.03.1": 50})
+
+    def test_other_writes_pass(self):
+        # look-alikes of blocked numbers, and bodies without codes
+        for code in ("U_3", "U_6.3.1.0.0", "U_6.9.0", "T_4.0.2", "U_2.3.10",
+                     "U_6.2", "U_12.3.1"):
+            critical.check_write("Menu/Par", {code: ("INT32", 1)})
+        critical.check_write("Func/Der", {}, override.build_der_body(1, True, 20, 1))
+
+    def test_nothing_the_integration_writes_is_blocked(self):
+        for spec in entities.NUMBERS + entities.SELECTS + entities.SWITCHES:
+            self.assertIsNone(critical.blocked(spec.menu), spec.menu)
+
+
 class Entities(unittest.TestCase):
     def test_all_codes_cover_specs(self):
         codes = entities.all_codes()
@@ -131,11 +173,11 @@ class Entities(unittest.TestCase):
 
     def test_live_temperature_reads_use_T_prefix(self):
         codes = entities.all_codes()
-        for code in ("T_4.3.0", "T_4.3.1", "T_8.4.0"):
+        for code in ("T_4.3.0", "T_4.3.1", "T_8.3.1", "T_8.3.2", "T_8.4.0"):
             self.assertIn(code, codes)
         temps = [s for s in entities.SENSORS if s.device_class == "temperature"]
         self.assertTrue(all(s.prefix == "T_" for s in temps))
-        self.assertEqual({s.menu for s in temps}, {"4.3.0", "4.3.1", "8.4.0"})
+        self.assertEqual({s.menu for s in temps}, {"4.3.0", "4.3.1", "4.2.5", "8.3.1", "8.3.2", "8.4.0"})
 
     def test_active_zone_filtering(self):
         # zone 1 only: zone 2/3 numbers and their codes drop out; DHW stays
@@ -148,6 +190,10 @@ class Entities(unittest.TestCase):
         codes = entities.all_codes([1])
         self.assertNotIn("U_6.3.1.1.0", codes)
         self.assertNotIn("U_6.3.0.4", codes)  # zone 3 flow
+        # zone 1's status and installer settings follow zones too
+        self.assertIn("T_4.3.4", codes)
+        self.assertFalse({"T_4.3.4", "T_4.2.2", "T_4.2.3", "T_4.2.5"}
+                         & set(entities.all_codes([2])))
         # climate follows zones too
         self.assertEqual([c.zone for c in entities.climates([1])], [1])
         self.assertEqual(entities.climates([2]), [])

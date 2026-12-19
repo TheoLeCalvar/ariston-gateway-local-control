@@ -10,15 +10,19 @@ import logging
 import secrets
 import ssl
 import threading
+import time
 import uuid
 from collections.abc import Callable
 
 import paho.mqtt.client as mqtt
 
-from . import identity, kura, limits, menu, energy, override, tprog
+from . import critical, identity, kura, limits, menu, energy, override, tprog
 from .const import SPECF_HOLIDAY_MODE, SPECF_IDLE_MODE
 
 _LOGGER = logging.getLogger(__name__)
+
+# Waits before asking again when the gateway says it is busy.
+BUSY_RETRY_DELAYS = (3, 6)  # seconds
 
 
 def _metric(reply: dict, name: str):
@@ -162,7 +166,10 @@ class AristonGateway:
         return reply or {}
 
     def _put(self, resource, metrics, timeout, body=None) -> int | None:
-        """PUT a resource and return the device's response.code (200 = accepted)."""
+        """PUT a resource and return the device's response.code (200 = accepted).
+
+        Every write goes through here. Refuses the parameters in critical.py."""
+        critical.check_write(resource, metrics, body)
         reply = self._request("PUT", resource, metrics, timeout, body=body)
         return _metric(reply, "response.code")
 
@@ -170,11 +177,11 @@ class AristonGateway:
     def read(self, codes, timeout=8) -> dict:
         """Read parameter codes via Menu/Par. Returns {code: raw_value}.
 
-        Also updates `limits` from the replies."""
+        Also updates `limits` from the replies. Raises if the gateway stays busy."""
         values: dict = {}
         found: dict[str, limits.Limits] = {}
         for batch in menu.batch_metrics(codes):
-            reply = self._request("GET", "Menu/Par", batch, timeout)
+            reply = self._get_menu(batch, timeout)
             for name in reply.get("metrics") or {}:
                 if name != "response.code":
                     values[name] = _metric(reply, name)
@@ -184,6 +191,20 @@ class AristonGateway:
                 _LOGGER.debug("unreadable limits in a Menu/Par reply", exc_info=True)
         self.limits = {**self.limits, **found}
         return values
+
+    def _get_menu(self, batch, timeout) -> dict:
+        """One Menu/Par GET, retried while the gateway is busy.
+
+        It answers 500 at once, with no values, when it is still working on
+        another request (a batch of 16 takes it 3-5 s)."""
+        for delay in (*BUSY_RETRY_DELAYS, None):
+            reply = self._request("GET", "Menu/Par", batch, timeout)
+            code = _metric(reply, "response.code")
+            if code in (None, 200):
+                return reply
+            if delay is not None:
+                time.sleep(delay)
+        raise RuntimeError(f"Menu/Par read refused with response.code={code}")
 
     def write(self, code, raw, timeout=8) -> int | None:
         """Write one parameter via PUT Menu/Par. Returns the response.code."""

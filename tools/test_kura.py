@@ -7,8 +7,10 @@ Stdlib only; no device or broker required.
 import os
 import sys
 import json
+import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import argparse
@@ -245,6 +247,37 @@ class SharedProtocol(unittest.TestCase):
                    tprog.decode_tprog_body):
             self.assertEqual(os.path.dirname(fn.__code__.co_filename),
                              _component.COMPONENT_DIR, fn.__qualname__)
+
+
+class CriticalWrites(unittest.TestCase):
+    """Refused before anything is sent, even with --yes and in a dry run."""
+
+    KW = dict(host="127.0.0.1", port=1, account="ari", client="AABBCCDDEEFF", app="ar1")
+
+    def test_client_refuses_put_and_exec_but_reads(self):
+        import critical
+        import kura_client
+        for verb in ("PUT", "EXEC"):
+            for dry_run in (True, False):
+                with mock.patch("subprocess.Popen") as popen, \
+                        self.assertRaises(critical.CriticalWriteError):
+                    kura_client.send_request(verb, "Menu/Par", {"U_2.3.1": ("INT32", 50)},
+                                             dry_run=dry_run, **self.KW)
+                popen.assert_not_called()
+        kura_client.send_request("GET", "Menu/Par", {"P1": ("STRING", "T_2.3.1")},
+                                 dry_run=True, **self.KW)
+
+    def test_command_lines_refuse(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        for cmd in (["write_menu.py", "3=1", "2.3.1=50", "--send", "--yes"],
+                    ["write_menu.py", "2.3.1=50"],
+                    ["kura_client.py", "put", "Menu/Par", "-m", "U_2.2.0:INT32=50", "--yes"]):
+            run = subprocess.run([sys.executable, os.path.join(here, cmd[0]), *cmd[1:],
+                                  "--host", "127.0.0.1", "--port", "1"],
+                                 capture_output=True, text=True, timeout=20)
+            self.assertNotEqual(run.returncode, 0, cmd)
+            self.assertIn("refusing to write", run.stderr)
+            self.assertEqual(run.stdout, "")
 
 
 class WriteMenu(unittest.TestCase):

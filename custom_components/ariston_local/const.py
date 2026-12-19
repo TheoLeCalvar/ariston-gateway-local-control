@@ -37,6 +37,7 @@ TPROG_SCAN_INTERVAL = 300  # seconds
 STATS_SCAN_INTERVAL = 600     # Stat/cWh energy
 OVERRIDE_SCAN_INTERVAL = 120  # Func/Der per zone
 HOLIDAY_SCAN_INTERVAL = 300   # Func/SpecF
+SLOW_SCAN_INTERVAL = 600      # Menu/Par counters and installer settings
 
 # The boiler applies some changes a few seconds after acknowledging them (seen
 # in HA history: clearing a hold or toggling holiday left the active setpoint

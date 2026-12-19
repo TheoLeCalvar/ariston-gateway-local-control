@@ -31,6 +31,7 @@ import argparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _component  # noqa: E402,F401
+import critical  # noqa: E402
 # parsing, scaling and the parameter map live in the component (menu.py)
 from menu import (  # noqa: E402,F401
     CODE_RE, PARAMS, _KIND as KIND, load_params, parse_code, apply_scale, to_raw,
@@ -98,7 +99,8 @@ def main():
         for menu, p in sorted(PARAMS.items(), key=lambda kv: _menukey(kv[0])):
             unit = f" [{p['unit']}]" if p.get("unit") else ""
             extra = f"  ({p.get('scale')})" if p.get("scale") else ""
-            print(f"{menu:12} {p['label']}{unit}{extra}  — {p.get('fr', '')}")
+            print(f"{menu:12} {p['label']}{unit}{extra}  — {p.get('fr', '')}"
+                  + ("  🔒 never written" if critical.blocked(menu) else ""))
         return
 
     if args.enrich:

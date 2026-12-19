@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from . import clock, entities
+from . import clock, entities, menu
 from .const import SPECF_HOLIDAY_MODE
 from .entity import AristonCoordinatorEntity, AristonEntity
 from .runtime import AristonConfigEntry
@@ -25,7 +25,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: AristonConfigEntry,
     ents: list[BinarySensorEntity] = [
         AristonOverrideSensor(runtime.override, z) for z in runtime.active_zones]
     ents += [AristonStatusBinarySensor(runtime.coordinator, spec)
-             for spec in entities.BINARY_SENSORS]
+             for spec in entities.binary_sensors(runtime.active_zones)]
     ents.append(AristonHolidaySensor(runtime.holiday))
     add_entities(ents)
 
@@ -41,7 +41,7 @@ class AristonStatusBinarySensor(AristonEntity, BinarySensorEntity):
     @property
     def is_on(self):
         raw = self._raw
-        return None if raw is None else bool(raw)
+        return None if raw in (None, menu.SENTINEL_NA) else bool(raw)
 
 
 class AristonHolidaySensor(AristonCoordinatorEntity, BinarySensorEntity):

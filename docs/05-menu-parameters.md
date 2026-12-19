@@ -136,9 +136,15 @@ measurements (×10, read via `T_<menu>`):
 |---|---|---|
 | `T_4.3.0` | 20.1–20.3 °C, drifting | **zone 1 room temperature** |
 | `T_4.3.1` | 15.5 → **18.0** when the 18° override fired | **zone 1 active setpoint** |
-| `T_8.4.0` | 39.9–42.2 °C, moving | **boiler flow temperature** |
-| `T_8.3.0` | 50.0 °C (steady) | DHW temperature/setpoint (unconfirmed) |
-| `T_8.3.5` | 32767 | DHW tank temp — no sensor (combi), N/A sentinel |
+| `T_8.3.0` | 50.0 °C (steady) | heating flow target |
+| `T_8.3.1` | 51.9 → 51.1, cooling with the burner off | **heating flow temperature** |
+| `T_8.3.2` | 40.0 → 39.3, same | **heating return temperature** |
+| `T_8.4.0` | a steady 48.2–48.3 while the flow went from 40 to 50 °C | **DHW storage temperature** |
+| `T_8.3.5` | 32767 | outdoor temperature: no sensor, N/A sentinel |
+
+The menu 8 meanings are from the boiler's manual (see below). Up to v0.17.0,
+`T_8.4.0` was taken for the flow temperature. The manual lists it without a title
+in its menu 8.4, "tank and solar temperatures", and a burner run settled it.
 
 `T_4.3.0` + `T_4.3.1` are the room-temperature and current-target pair a per-zone
 `climate` entity needs; the override's effect being visible on `T_4.3.1` confirms
@@ -157,6 +163,90 @@ pinned these:
 - **`T_4.0.2`** = **heating flow setpoint** ("température départ chauffage"), ×10,
   and **writable** — the app PUT `Menu/Par T_4.0.2=510` when set to 51 °C (note it
   writes the `T_` code, not a `U_` one). Documented; not yet exposed as an entity.
+
+### The boiler's manual is the menu map
+
+The installation manual of the Chaffoteaux Urbia / Serelia Green Link boilers
+lists the technician menu, and its three-digit parameter numbers are the menu
+codes: parameter 231 is read as `T_2.3.1`. On the author's boiler (2026-12-19),
+nearly every one answered, with limits that mostly match the manual's. Raw units
+differ in places:
+
+| code | raw | meaning |
+|---|---|---|
+| `T_2.2.8` | 3 | boiler version |
+| `T_2.4.1` | 6 | low pressure alert threshold, ×10 → 0.6 bar |
+| `T_2.4.4` | 960 | heating boost time, in seconds (the manual's default is 16 min) |
+| `T_4.2.0` | 1 | zone 1 temperature range: 0 = low, 1 = high |
+| `T_4.2.1` | 2 | zone 1 regulation: 0 fixed flow, 1 on/off thermostat, 2 room sensor, 3 outdoor sensor, 4 both |
+| `T_4.2.2` | 140 | zone 1 heating curve slope, ×100 → 1.4 |
+| `T_4.2.3` | 50 | zone 1 heating curve offset, ×10 → +5 °C |
+| `T_4.2.4` | 10 | zone 1 room influence, 0–20 |
+| `T_4.2.5`, `T_4.2.6` | 750, 300 | zone 1 maximum and minimum flow temperature, ×10 |
+| `T_4.3.4` | 0 | zone 1 heat demand (0/1) |
+
+Menus 5 and 6 are the same for zones 2 and 3 (not read here).
+
+### A burner run, measured
+
+On 2026-12-19 a hold raised zone 1's target from 18.5 to 22.5 °C for 5 minutes, with
+the codes below read every 10 s:
+
+| code | idle | burner on | after | meaning |
+|---|---|---|---|---|
+| `T_4.3.4` | 0 | 1, 2 s after the hold | 0 at once | zone 1 heat demand |
+| `T_8.2.4` | 0 | 1 | 1 for 3 min | diverter valve: 1 heating |
+| `T_8.2.1` | 0 | 1, before the flame | 1 for 35 s | fan on |
+| `T_8.2.2` | 0 | 3282–3645 | 3275, then 0 | fan speed, already in rpm |
+| `T_8.2.3` | 0 | 2, then 1 | 1 for 3 min | pump speed level |
+| `T_8.2.7` | 0 | 99, then 69 | 20 for 3 min | pump modulation, % |
+| `T_8.2.8` | 0 | 140–156, mostly 154 | 0 | burner power, ×10 → 15.4 kW |
+| `T_8.3.1` | 48.7 | 40.2 → 50.3 | 36.6 | heating flow |
+| `T_8.3.2` | 37.3 | 26.0 → 35.3 | 37.1 | heating return |
+| `T_8.4.0` | 48.3 | 48.2 | 48.2 | DHW storage |
+| `T_8.7.5` | 3 | 2, then 1 | 1 | ionisation current; unit and meaning of the idle value unknown |
+
+The 3 minutes of pump afterwards match `T_2.3.7` = 3.
+
+### A hot water draw, measured
+
+The same evening, with a hot tap open for about 40 s:
+
+| code | before | during | meaning |
+|---|---|---|---|
+| `T_8.2.5` | 0 | **0** | DHW flow rate: in the manual, but not reported by this boiler |
+| `T_8.2.4` | 0 | 0 | diverter valve: 0 is DHW |
+| `T_8.2.8` | 0 | 141 → 290 | burner power, up to 29.0 kW |
+| `T_8.2.2` | 0 | 3243 → 6451 | fan speed |
+| `T_8.4.0` | 48.1 | down to 35.6, then slowly back up | DHW storage temperature, confirmed |
+| `T_8.3.3` | 29.9 | 22.4, then up to 39.8 | probably the DHW outlet temperature (it didn't move in the heating run) |
+
+The manual gives this 25 kW model a maximum DHW input of 28.9 kW gross (Hs). So the
+scale of `T_8.2.8` is right, and it is most likely the gas power going in, not the
+heat coming out (25 kW at most).
+
+### Never write these
+
+Some parameters must not be changed from here. The tools and the integration refuse
+to write them, whatever the prefix and even with `--yes`; reading them is fine.
+
+| codes | what | why |
+|---|---|---|
+| `2.0.2` | gas type | combustion adjustment to redo |
+| `2.2.0` | slow ignition | same |
+| `2.3.1`–`2.3.4` | power settings | same |
+| `2.2.8`, `2.2.9`, `2.4.7` | boiler version, power version, pressure detection | after-sales only, when replacing the main board |
+| `2.6.*` | manual control of pump, fan and valve | bypasses the regulation |
+| `2.7.*` | combustion test, purge, calibration | same |
+| `2.8.*` | factory reset of menu 2 | erases the installation's settings |
+| `2.2.3` | floor safety thermostat | protects underfloor heating |
+| `4.2.0`, `4.2.5`, and the same in menus 5 and 6 | zone temperature range and maximum flow | same |
+
+The manual asks for a combustion adjustment with a flue gas analyser after the first
+three rows. The last two rows aren't restricted in the manual; they are blocked here
+as a precaution. The list is in
+[`critical.py`](../custom_components/ariston_local/critical.py). It applies to
+what this repository sends: another MQTT client on the broker can still write them.
 
 ### Limits and allowed values (reply body)
 
@@ -186,33 +276,39 @@ The min/max part is also described by
 heaters. The meaning of field 4 is inferred from the three enums above. The
 integration decodes both in `limits.py`.
 
-### Boiler statistics (menu 8.1)
+### Boiler statistics (menus 8.0 and 8.1)
 
 Lifetime counters kept by the boiler, exposed as diagnostic sensors:
 
 | code | raw | meaning |
 |---|---|---|
+| `T_8.0.0` | 9032 | diverter valve cycles |
+| `T_8.0.1` | 5879 | pump hours |
+| `T_8.0.2` | 13386 | pump cycles |
+| `T_8.0.3` | 51157 | boiler powered-on hours |
+| `T_8.0.4` | 4239 | fan hours |
+| `T_8.0.5` | 35028 | fan cycles |
+| `T_8.0.6` | 24749 | flame detections, heating |
+| `T_8.0.7` | 12515 | flame detections, DHW |
 | `T_8.1.0` | 3417 | burner hours, heating |
 | `T_8.1.1` | 320 | burner hours, DHW |
 | `T_8.1.2` | 189 | flame failures |
 | `T_8.1.3` | 39892 | ignition cycles |
 | `T_8.1.4` | 46 | average heating request, minutes (not exposed) |
 
-The meanings come from an
-[Ariston installer manual](https://laundry.manualsonline.com/manuals/mfg/ariston/gcn4711665_24_kw.html?p=46)
-for another model, where the boiler's screen shows the first four in tens. The raw
-values here are taken as whole hours and counts: at ten times that, the energy the
-gateway reports would mean a burner averaging about 0.5 kW, far below what it can
-modulate down to.
+The meanings come from the boiler's manual, which says its screen shows all but
+the last in tens. The raw values here are whole hours: `T_8.0.3` went up by 6 in
+6 h 27 min, and 51157 h is 5.8 years. The counts are taken as whole too.
 
-The same manual gives `8.5.4`/`8.5.5` as the main board's hardware and software
+The manual gives `8.5.4`/`8.5.5` as the main board's hardware and software
 versions, but they read 0 here, so the boiler's own firmware isn't available. A
 code the boiler doesn't know is left out of the reply. Asking for these as `U_`
 instead of `T_` gets no reply at all.
 
-Still unidentified (read-only, raw as captured): `T_2.2.8`=3, `T_2.5.7`=0/1
-(writable flag), `T_2.5.8`=28800 (≈8 h), `T_4.2.3`=50, `T_4.3.4`=0, `T_4.8.0`=0,
-`T_19.1.6`=9.
+Still unidentified (read-only, raw as captured): `T_4.8.0`=0,
+`T_19.1.6`=9. `T_2.5.7` (0/1) and `T_2.5.8` (28800) aren't
+in the manual; they are probably the anti-legionella switch and frequency, since
+`U_6.9.5.1` has the same 28800.
 
 ## Time program (`Func/TProg`) — read decoded
 

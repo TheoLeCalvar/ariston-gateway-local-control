@@ -25,7 +25,9 @@ Examples:
     tools/kura_client.py exec reboot
 
 Safety: PUT and EXEC mutate the device. Both require --yes or an interactive
-confirmation. There is a hard refusal to target the DEPLOY-V2 firmware channel.
+confirmation. There is a hard refusal to target the DEPLOY-V2 firmware channel, and
+to write the boiler parameters listed in custom_components/ariston_local/critical.py
+(combustion, gas, service settings), even with --yes.
 """
 import os
 import sys
@@ -38,6 +40,8 @@ import subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kura_encode
 import kura_decode
+import _component  # noqa: F401
+import critical
 
 DEFAULTS = {
     "account": "ari",
@@ -75,6 +79,8 @@ def send_request(verb, resource, metrics, *, host, port, account, client, app,
     """
     if "DEPLOY-V2" in f"{verb}/{resource}".upper():
         raise ValueError("refusing to target the DEPLOY-V2 firmware channel")
+    if verb.upper() != "GET":
+        critical.check_write(resource, metrics, body)
 
     req_id = uuid.uuid4().hex[:16]
     requester = f"local-{uuid.uuid4().hex[:8]}"
@@ -179,6 +185,11 @@ def main():
 
     verb = args.verb.upper()
     metrics = _parse_metrics(args.metric)
+    if verb in ("PUT", "EXEC"):
+        try:  # before asking for a confirmation; send_request checks again
+            critical.check_write(args.resource, metrics)
+        except critical.CriticalWriteError as e:
+            sys.exit(str(e))
     if verb in ("PUT", "EXEC") and not args.dry_run:
         _confirm(verb, args.resource, metrics, args.yes)
     sys.exit(request(args, verb, args.resource, metrics))

@@ -34,7 +34,10 @@ GATEWAY = "custom_components.ariston_local.AristonGateway"
 EXPECTED_UNIQUE_IDS = sorted(f"{MAC}_{key}" for key in [
     # Menu/Par parameters (menu code as read: U_ user / T_ technical)
     "T_19.1.1", "T_2.1.0", "T_4.3.0", "T_4.3.1", "T_8.2.9", "T_8.4.0",
-    "T_8.1.0", "T_8.1.1", "T_8.1.2", "T_8.1.3",
+    "T_8.0.0", "T_8.0.1", "T_8.0.2", "T_8.0.3", "T_8.0.4", "T_8.0.5",
+    "T_8.0.6", "T_8.0.7", "T_8.1.0", "T_8.1.1", "T_8.1.2", "T_8.1.3",
+    "T_8.2.2", "T_8.2.7", "T_8.2.8", "T_8.3.1", "T_8.3.2", "T_4.3.4",
+    "T_2.4.1", "T_4.2.2", "T_4.2.3", "T_4.2.5",
     "U_3", "U_6.16.6", "U_6.16.7", "U_6.3.0.0", "U_6.3.0.2", "U_6.3.0.4",
     "U_6.3.1.0.0", "U_6.3.1.0.1", "U_6.3.1.1.0", "U_6.3.1.1.1",
     "U_6.3.1.2.0", "U_6.3.1.2.1", "U_6.9.0", "U_6.9.5.0", "U_6.9.5.1",
@@ -264,9 +267,62 @@ async def test_real_client_collects_limits_with_a_read():
     assert gw.limits["U_3"].max == 5                    # last good ones are kept
 
 
+def test_critical_write_is_refused_before_sending():
+    from custom_components.ariston_local.critical import CriticalWriteError
+    from custom_components.ariston_local.gateway import AristonGateway
+
+    gw = AristonGateway("127.0.0.1", 8883, MAC)
+    with patch.object(gw, "_request") as request:
+        for code in ("U_2.3.1", "T_2.2.0", "U_2.8.0"):
+            with pytest.raises(CriticalWriteError):
+                gw.write(code, 50)
+        request.assert_not_called()
+
+
+def test_busy_reply_is_retried():
+    """A 500 carries no values: retry, and never pass it off as a good read."""
+    from custom_components.ariston_local.gateway import AristonGateway
+
+    gw = AristonGateway("127.0.0.1", 8883, MAC)
+    busy = {"metrics": {"response.code": 500}}
+    ok = {"metrics": {"response.code": 200, "U_3": 1}}
+    with patch("custom_components.ariston_local.gateway.time.sleep"):
+        with patch.object(gw, "_request", side_effect=[busy, ok]):
+            assert gw.read(["U_3"]) == {"U_3": 1}
+        with patch.object(gw, "_request", return_value=busy), \
+                pytest.raises(RuntimeError, match="500"):
+            gw.read(["U_3"])
+
+
+async def test_slow_codes_are_read_less_often(hass, fake_gateway):
+    entry, gw = await _setup(hass)
+    coordinator = entry.runtime_data.coordinator
+    gw.values.update({"T_8.1.0": 3417, "T_8.3.1": 519})
+    await coordinator.async_refresh()
+    assert coordinator.data["T_8.3.1"] == 519
+    assert coordinator.data["T_8.1.0"] == 200       # kept from the setup read
+    coordinator._slow_due = 0
+    await coordinator.async_refresh()
+    assert coordinator.data["T_8.1.0"] == 3417
+
+    # a failed slow read keeps the last values and doesn't fail the poll
+    coordinator._slow_due = 0
+    read = gw.read
+    def fail_slow(codes, timeout=8):
+        if "T_8.1.0" in codes:
+            raise RuntimeError("busy")
+        return read(codes)
+    with patch.object(gw, "read", fail_slow):
+        await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data["T_8.1.0"] == 3417
+    assert coordinator._slow_due == 0               # so the next poll tries again
+
+
 async def test_boiler_counters(hass, fake_gateway):
     entry, gw = await _setup(hass)
     gw.values.update({"T_8.1.0": 3417, "T_8.1.3": 39892, "T_8.1.1": 32767})
+    entry.runtime_data.coordinator._slow_due = 0
     await entry.runtime_data.coordinator.async_refresh()
     await hass.async_block_till_done()
     hours = hass.states.get(_entity_id(hass, entry, f"{MAC}_T_8.1.0"))
@@ -277,6 +333,33 @@ async def test_boiler_counters(hass, fake_gateway):
     # the device's not-available sentinel is unknown, not text in a numeric sensor
     dhw = hass.states.get(_entity_id(hass, entry, f"{MAC}_T_8.1.1"))
     assert dhw.state == "unknown"
+
+
+async def test_boiler_status_and_settings(hass, fake_gateway):
+    entry, gw = await _setup(hass)
+
+    async def read(**values):
+        gw.values.update({code.replace("_", ".").replace("T.", "T_"): raw
+                          for code, raw in values.items()})
+        entry.runtime_data.coordinator._slow_due = 0
+        await entry.runtime_data.coordinator.async_refresh()
+        await hass.async_block_till_done()
+        return lambda key: hass.states.get(_entity_id(hass, entry, f"{MAC}_{key}"))
+
+    state = await read(T_8_3_1=519, T_8_3_2=32767, T_4_3_4=1, T_4_2_2=140,
+                       T_4_2_3=50, T_2_4_1=6, T_8_2_2=3592, T_8_2_7=69, T_8_2_8=154)
+    assert state("T_8.3.1").state == "51.9"
+    assert state("T_8.3.2").state == "unknown"
+    assert state("T_4.3.4").state == "on"
+    assert state("T_4.2.2").state == "1.4"
+    assert state("T_4.2.3").state == "5.0"
+    assert state("T_2.4.1").state == "0.6"
+    assert state("T_8.2.8").state == "15.4"
+    assert (state("T_8.2.2").state, state("T_8.2.7").state) == ("3592", "69")
+    assert state("T_8.2.2").attributes["state_class"] == "measurement"
+    # not available: unknown, not "N/A" and not "on"
+    state = await read(T_4_2_2=32767, T_4_3_4=32767)
+    assert state("T_4.2.2").state == state("T_4.3.4").state == "unknown"
 
 
 async def test_gateway_identity_is_kept_on_the_device(hass, fake_gateway):

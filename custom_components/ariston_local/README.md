@@ -51,11 +51,16 @@ catalog in [`entities.py`](entities.py):
   the modes the gateway says it accepts.
 - **Switches** — anti-legionella, internet time, internet weather.
 - **Sensors** — Wi-Fi signal, anti-legionella frequency, and live temperatures
-  (zone 1 room temp, zone 1 active setpoint, boiler flow temp) and heating water
-  pressure, read from the `T_` technical channel.
-- **Boiler counters** (diagnostic) — burner hours for heating and DHW, flame
-  failures and ignition cycles since the boiler was new (see
+  (zone 1 room temp, zone 1 active setpoint, heating flow and return, DHW
+  storage), heating water pressure, burner power, fan speed and pump modulation,
+  read from the `T_` technical channel.
+- **Boiler counters** (diagnostic) — since the boiler was new: powered-on, pump,
+  fan and burner hours (heating and DHW), pump, fan, valve and ignition cycles,
+  flame detections (heating and DHW) and flame failures (see
   [docs/05](../../docs/05-menu-parameters.md)).
+- **Installer settings** (diagnostic, read-only) — zone 1's heating curve slope
+  and offset and its maximum flow temperature, and the low pressure alert
+  threshold.
 - **Energy sensors** — heating and DHW gas energy (kWh) from the `Stat/cWh`
   channel, mapping confirmed against the app's energy screen (see
   [docs/06](../../docs/06-roadmap.md)):
@@ -73,7 +78,7 @@ catalog in [`entities.py`](entities.py):
     days up to yesterday, the months up to last month), so today and the
     current month aren't in them yet. Their sums go down as old periods roll
     off, so they're deliberately not statistics.
-- **Binary sensors** — burner/flame (`running`), holiday mode (with an `until`
+- **Binary sensors** — burner/flame (`running`), zone 1 heat demand, holiday mode (with an `until`
   attribute), and per-zone "override active" with `target_temperature` and
   `until` attributes.
 - **Date/time** — "Holiday until": set it to turn on holiday/absence mode until

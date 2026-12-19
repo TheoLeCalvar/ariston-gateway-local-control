@@ -4,6 +4,36 @@ All notable changes to the `ariston_local` Home Assistant integration. Versions
 follow the `manifest.json` version. Format based on
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.18.0] - 2026-12-19
+### Added
+- Sensors for the heating **flow and return temperatures**, and a binary sensor
+  for zone 1's heat demand.
+- Sensors for **burner power** (the gas power going in), fan speed and pump
+  modulation.
+- **Writes to critical boiler parameters are refused**, in the integration and in
+  the command-line tools: gas type, ignition and power settings, service settings,
+  manual control, calibration, factory reset and underfloor heating protections.
+  See [docs/05](docs/05-menu-parameters.md#never-write-these).
+- Eight more diagnostic counters: powered-on, pump and fan hours, pump, fan and
+  diverter valve cycles, and flame detections for heating and for DHW.
+- Read-only diagnostic sensors for four installer settings: zone 1's heating
+  curve slope and offset, its maximum flow temperature, and the low pressure
+  alert threshold.
+### Fixed
+- **"Boiler flow temperature" was the DHW storage temperature** (`T_8.4.0`),
+  according to the boiler's manual and a test run. It is renamed to "DHW storage
+  temperature" and keeps its entity id and history. Use the new "Heating flow
+  temperature" in cards and automations that need the flow.
+- Entities could turn unavailable for one poll when the gateway was busy with
+  another request: it refuses the read, which was taken for an empty answer. The
+  read is now retried, up to twice.
+- A value the gateway reports as not available now shows as unknown on every
+  sensor and status, instead of "N/A" or "on" on some.
+
+### Changed
+- Counters and installer settings are read every 10 minutes instead of at every
+  poll.
+
 ## [0.17.0] - 2026-12-19
 ### Added
 - The device page shows the gateway's **model, serial number and firmware**

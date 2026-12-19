@@ -18,7 +18,8 @@ the app. **This changes real settings on a real boiler**, so it is dry-run until
     # write and read the value back to confirm it took
     tools/write_menu.py 3=1 --cafile broker/server.crt --send --verify
 
-Safety: writes only U_ codes (user params); refuses DEPLOY-V2; warns if a value
+Safety: writes only U_ codes (user params); refuses DEPLOY-V2 and the critical
+parameters of custom_components/ariston_local/critical.py; warns if a value
 is outside the known settable set; dry-run + confirmation by default.
 """
 import os
@@ -30,6 +31,7 @@ import argparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kura_client
 import menu_params
+import critical
 
 
 def parse_assignment(arg, prefix, raw_mode):
@@ -130,6 +132,11 @@ def main():
                  "pass --prefix U_ to write user parameters")
 
     writes = [parse_assignment(a, args.prefix, args.raw) for a in args.assignments]
+
+    try:  # all of them first, so that a refusal leaves nothing half-written
+        critical.check_write("Menu/Par", {w[0]: w[1] for w in writes})
+    except critical.CriticalWriteError as e:
+        sys.exit(str(e))
 
     if not args.send:
         print("# DRY-RUN (nothing sent) -- add --send to write", file=sys.stderr)

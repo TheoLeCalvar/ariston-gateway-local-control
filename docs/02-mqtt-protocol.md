@@ -83,7 +83,7 @@ Decoded by `kura_decode.py`:
 - `ar1/Err/ErrListRst`: `N`, `T`, `FIdx`, `Mult`, `Own`. Seen only right after the
   gateway connects, both times with `N` = 1, `FIdx1` = 236, `Mult1` = 0 and
   `Own1` = `00fe01`, and `T` the current local time. 236 isn't an error code in the
-  boiler's manual (they run 101–804), so `FIdx` may be an index into another table.
+  boiler's installation manual (they run 101–804, with nothing between 209 and 301), so `FIdx` may be an index into another table.
   Not decoded, and not shown in Home Assistant.
 - `Debug/wifi`: `StatusCode`, `EventCode`, `T`, `ARES Code`, `EbusRST`
 - `ar1/Log/log`: hex-coded parameter IDs, e.g. `900982FE00`, `106800FE01`,

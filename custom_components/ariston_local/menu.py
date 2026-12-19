@@ -52,6 +52,8 @@ def apply_scale(value, scale):
             return value * 100
         if scale == "div60":
             return round(value / 60.0, 2)
+        if scale == "div100":
+            return round(value / 100.0, 2)
     except (TypeError, ValueError):
         pass
     return value
@@ -64,6 +66,8 @@ def to_raw(value, scale) -> int:
         return int(round(float(value) / 100))
     if scale == "div60":
         return int(round(float(value) * 60))
+    if scale == "div100":
+        return int(round(float(value) * 100))
     return int(value)
 
 
