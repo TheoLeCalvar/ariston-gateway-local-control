@@ -52,7 +52,7 @@ catalog in [`entities.py`](entities.py):
 - **Switches** — anti-legionella, internet time, internet weather.
 - **Sensors** — Wi-Fi signal, anti-legionella frequency, and live temperatures
   (zone 1 room temp, zone 1 active setpoint, heating flow and return, DHW
-  storage), heating water pressure, burner power, fan speed and pump modulation,
+  storage and outlet), heating water pressure, burner power, fan speed and pump modulation,
   read from the `T_` technical channel.
 - **Boiler counters** (diagnostic) — since the boiler was new: powered-on, pump,
   fan and burner hours (heating and DHW), pump, fan, valve and ignition cycles,
@@ -62,7 +62,8 @@ catalog in [`entities.py`](entities.py):
   and offset and its maximum flow temperature, and the low pressure alert
   threshold.
 - **Energy sensors** — heating and DHW gas energy (kWh) from the `Stat/cWh`
-  channel, mapping confirmed against the app's energy screen (see
+  channel. The manufacturer describes these figures as estimates, which can differ
+  from your gas meter. The mapping is confirmed against the app's energy screen (see
   [docs/06](../../docs/06-roadmap.md)):
   - **"… energy total"** (heating, DHW) — monotonic lifetime counters
     (`total_increasing`); add *these* to the **HA Energy dashboard** (cost is

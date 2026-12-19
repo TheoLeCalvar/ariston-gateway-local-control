@@ -116,6 +116,9 @@ SENSORS = [
                device_class="temperature"),
     SensorSpec("8.3.2", "Heating return temperature", "°C", prefix="T_",
                device_class="temperature"),
+    # The heat exchanger side, so it only means something while a tap is open.
+    SensorSpec("8.3.3", "DHW outlet temperature", "°C", prefix="T_",
+               device_class="temperature"),
     # Followed through a whole burner run on 2026-12-19 (docs/05); 0 when idle.
     SensorSpec("8.2.8", "Burner power", "kW", prefix="T_", device_class="power"),
     SensorSpec("8.2.2", "Fan speed", "rpm", prefix="T_", measurement=True,

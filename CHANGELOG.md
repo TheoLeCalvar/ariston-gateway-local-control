@@ -4,6 +4,17 @@ All notable changes to the `ariston_local` Home Assistant integration. Versions
 follow the `manifest.json` version. Format based on
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.19.0] - 2026-12-19
+### Added
+- Sensor for the **DHW outlet temperature** (`T_8.3.3`), now that the manual of the
+  Expert Control thermostat confirms what it is.
+- About 35 more installer parameters are named in the tools, from the same manual.
+### Changed
+- More writes are refused: boiler type, semi-automatic filling, Wi-Fi settings,
+  gateway reset, maintenance and error history resets, and the manual modes and
+  resets of solar, multizone, hybrid and heat pump systems. See
+  [docs/05](docs/05-menu-parameters.md#never-write-these).
+
 ## [0.18.0] - 2026-12-19
 ### Added
 - Sensors for the heating **flow and return temperatures**, and a binary sensor

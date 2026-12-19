@@ -37,6 +37,8 @@ menu **8.4.0**, `C_U_6.9.0` the `C_` variant of `U_6.9.0`.
   Confirmed by matching the capture to the installer menu.
 - **Toggles are enums**: `0` = Arrêt/Désactivée, `1` = Marche; mode `3` =
   "Chauffage programmé"; `U_3` (Eté/Hiver/OFF) `1` = Hiver.
+- Off (`U_3` = 5) keeps the frost protection running, according to the
+  thermostat's manual.
 - **`32767` (0x7FFF) is the not-available sentinel.**
 - A few are plain integers (`U_6.16.5` signal strength = 70) or other units
   (`U_6.9.5.1` anti-legionella frequency: raw 28800 → 480 h, i.e. ÷60).
@@ -142,9 +144,9 @@ measurements (×10, read via `T_<menu>`):
 | `T_8.4.0` | a steady 48.2–48.3 while the flow went from 40 to 50 °C | **DHW storage temperature** |
 | `T_8.3.5` | 32767 | outdoor temperature: no sensor, N/A sentinel |
 
-The menu 8 meanings are from the boiler's manual (see below). Up to v0.17.0,
-`T_8.4.0` was taken for the flow temperature. The manual lists it without a title
-in its menu 8.4, "tank and solar temperatures", and a burner run settled it.
+The menu 8 meanings are from the manuals (see below). Up to v0.17.0, `T_8.4.0` was
+taken for the flow temperature. The thermostat's manual calls it "Température
+ballon", and a burner run confirms it.
 
 `T_4.3.0` + `T_4.3.1` are the room-temperature and current-target pair a per-zone
 `climate` entity needs; the override's effect being visible on `T_4.3.1` confirms
@@ -185,7 +187,55 @@ differ in places:
 | `T_4.2.5`, `T_4.2.6` | 750, 300 | zone 1 maximum and minimum flow temperature, ×10 |
 | `T_4.3.4` | 0 | zone 1 heat demand (0/1) |
 
-Menus 5 and 6 are the same for zones 2 and 3 (not read here).
+Menus 5 and 6 are the same for zones 2 and 3.
+
+### The thermostat's manual: the full menu
+
+The manual of the Chaffoteaux Expert Control thermostat has the complete technician
+menu (menus 0 to 19), including solar, multizone, hybrid and heat pump systems. It
+agrees with the boiler's manual and names the codes that one leaves out. These are
+`T_` codes: the `U_` codes follow the user menu, which is numbered differently.
+`T_6.3.0` is zone 3's room temperature, while `U_6.3.0.0` is zone 1's flow setpoint.
+
+Read on the author's boiler on 2026-12-19, with the limits the gateway reports:
+
+| code | raw | range | meaning |
+|---|---|---|---|
+| `T_2.0.0` | 450 | 400–650 | DHW setpoint, same value as `U_6.9.0` |
+| `T_2.2.4` | 0 | 0–1 | automatic regulation (SRA), probably the same setting as `U_6.3.3` |
+| `T_2.2.8` | 3 | 0–5 | boiler version: 0 instant, 1 separate tank with probe, 2 separate tank with thermostat, 3 micro-accumulation, 4 stratified tank, 5 tank |
+| `T_2.3.7` | 3 | 0–16 | pump overrun after heating, minutes |
+| `T_2.3.8` | 2 | 0–2 | pump speed: 0 low, 1 high, 2 modulating |
+| `T_2.3.9` | 200 | 100–300 | temperature difference the pump aims for, ×10 → 20 °C |
+| `T_2.4.0` | 4 | 3–4 | minimum heating pressure, ×10 → 0.4 bar |
+| `T_2.4.2` | 12 | 9–15 | filling pressure, ×10 → 1.2 bar |
+| `T_2.5.0` | 0 | 0–2 | COMFORT function, same values as `U_6.9.2` |
+| `T_2.5.7` | 1 | 0–1 | anti-legionella function |
+| `T_2.5.8` | 28800 | 1440–28860 | anti-legionella frequency, in minutes → 480 h |
+| `T_2.5.9` | 600 | 600–700 | anti-legionella target, ×10 → 60 °C |
+| `T_4.0.0`, `T_4.0.1` | 185, 155 | 100–300 | zone 1 comfort and eco setpoints, ×10 |
+| `T_4.0.3` | 50 | 20–150 | zone 1 frost protection temperature, ×10 → 5 °C |
+| `T_4.2.7` | 0 | 0–255 | emitters: 0–2 radiators (low, medium, high inertia), 3–5 underfloor (same), 6 proportional only |
+| `T_8.2.3` | 0 | 0–255 | pump speed: 0 off, 1 low, 2 high |
+| `T_8.4.4` | 450 | 400–650 | DHW storage setpoint, ×10 |
+| `T_19.0.0` | 1 | 0–1 | Wi-Fi on |
+| `T_19.1.0` | 8 | 0–255 | connectivity: 5 connecting to Wi-Fi, 6 Wi-Fi connected, 7 connecting to the cloud, 8 cloud connected (here, the local broker), 9 Wi-Fi fault |
+| `T_19.1.2` | 2 | 0–255 | activation: 0 not provisioned, 1 not active, 2 active |
+
+The manual lists the options of menu 19 without numbers; the ones above are their
+position in the list, which fits the values read.
+
+More codes are labelled in `menu_params.json`. Not every answer is a measurement:
+
+- `T_8.2.0` (burner modulation), `T_8.2.6` (flue pressure switch), `T_8.3.4` (flue
+  gas temperature), `T_8.1.5` (number of fillings), `T_8.5.0` (months to
+  maintenance), `T_8.5.3` (DHW exchanger scaling), `T_8.5.6` (expansion vessel) and
+  `T_8.7.4` (flow switch) all read 0, with the burner off. Nothing shows that this
+  boiler fills them in, so a 0 in `T_8.5.6`, "to check", is not a diagnosis.
+- `T_0.*` (bus devices, thermostat settings) also read 0. `T_3.0.0` copies the DHW
+  setpoint, and zones 2 and 3 return defaults even when they don't exist.
+- `T_4.3.2`, `T_4.3.3`, `T_4.3.5`, `T_4.4.*`, `T_8.4.1` and `T_8.4.3` aren't answered:
+  they need a multizone module or a solar tank.
 
 ### A burner run, measured
 
@@ -198,7 +248,7 @@ the codes below read every 10 s:
 | `T_8.2.4` | 0 | 1 | 1 for 3 min | diverter valve: 1 heating |
 | `T_8.2.1` | 0 | 1, before the flame | 1 for 35 s | fan on |
 | `T_8.2.2` | 0 | 3282–3645 | 3275, then 0 | fan speed, already in rpm |
-| `T_8.2.3` | 0 | 2, then 1 | 1 for 3 min | pump speed level |
+| `T_8.2.3` | 0 | 2, then 1 | 1 for 3 min | pump speed: 1 low, 2 high |
 | `T_8.2.7` | 0 | 99, then 69 | 20 for 3 min | pump modulation, % |
 | `T_8.2.8` | 0 | 140–156, mostly 154 | 0 | burner power, ×10 → 15.4 kW |
 | `T_8.3.1` | 48.7 | 40.2 → 50.3 | 36.6 | heating flow |
@@ -219,7 +269,7 @@ The same evening, with a hot tap open for about 40 s:
 | `T_8.2.8` | 0 | 141 → 290 | burner power, up to 29.0 kW |
 | `T_8.2.2` | 0 | 3243 → 6451 | fan speed |
 | `T_8.4.0` | 48.1 | down to 35.6, then slowly back up | DHW storage temperature, confirmed |
-| `T_8.3.3` | 29.9 | 22.4, then up to 39.8 | probably the DHW outlet temperature (it didn't move in the heating run) |
+| `T_8.3.3` | 29.9 | 22.4, then up to 39.8 | DHW outlet temperature ("Température ECS" in the thermostat's manual); it didn't move in the heating run |
 
 The manual gives this 25 kW model a maximum DHW input of 28.9 kW gross (Hs). So the
 scale of `T_8.2.8` is right, and it is most likely the gas power going in, not the
@@ -234,17 +284,23 @@ to write them, whatever the prefix and even with `--yes`; reading them is fine.
 |---|---|---|
 | `2.0.2` | gas type | combustion adjustment to redo |
 | `2.2.0` | slow ignition | same |
-| `2.3.1`–`2.3.4` | power settings | same |
+| `2.3.0`–`2.3.4` | power settings | same |
 | `2.2.8`, `2.2.9`, `2.4.7` | boiler version, power version, pressure detection | after-sales only, when replacing the main board |
+| `2.2.6`, `2.2.7` | conventional and hybrid boiler types | describe the hardware |
+| `2.4.8` | semi-automatic filling | lets water into the circuit |
 | `2.6.*` | manual control of pump, fan and valve | bypasses the regulation |
 | `2.7.*` | combustion test, purge, calibration | same |
 | `2.8.*` | factory reset of menu 2 | erases the installation's settings |
 | `2.2.3` | floor safety thermostat | protects underfloor heating |
-| `4.2.0`, `4.2.5`, and the same in menus 5 and 6 | zone temperature range and maximum flow | same |
+| `4.2.0`, `4.2.5`, and the same in menus 5, 6, 14, 15 and 16 | zone temperature range and maximum flow | same |
+| `3.4`, `7.1`, `7.4`, `9.6`, `9.7`, `10.1`, `11.0`, `17.6`–`17.8` | manual control and test modes of solar, multizone, hybrid and heat pump systems | bypasses the regulation |
+| `3.9`, `7.9`, `9.15`, `17.17` | factory resets of the same systems | erases the installation's settings |
+| `8.5.2`, `8.6.1`, `3.8.1`, `7.8.1`, `7.8.3`, `9.14.1`, `17.16.1` | maintenance and error history resets | erases what a technician needs |
+| `19.0.*`, `19.2.*`, `6.16.0` | Wi-Fi settings and gateway reset | could cut the gateway off for good |
 
-The manual asks for a combustion adjustment with a flue gas analyser after the first
-three rows. The last two rows aren't restricted in the manual; they are blocked here
-as a precaution. The list is in
+The boiler's manual asks for a combustion adjustment with a flue gas analyser after
+changing `2.0.2`, `2.2.0` or `2.3.1`–`2.3.4`. It reserves `2.2.8`, `2.2.9` and `2.4.7`
+for after-sales service. The other rows are blocked here as a precaution. The list is in
 [`critical.py`](../custom_components/ariston_local/critical.py). It applies to
 what this repository sends: another MQTT client on the broker can still write them.
 
@@ -296,8 +352,8 @@ Lifetime counters kept by the boiler, exposed as diagnostic sensors:
 | `T_8.1.3` | 39892 | ignition cycles |
 | `T_8.1.4` | 46 | average heating request, minutes (not exposed) |
 
-The meanings come from the boiler's manual, which says its screen shows all but
-the last in tens. The raw values here are whole hours: `T_8.0.3` went up by 6 in
+The meanings come from the manuals, which say the screens show all but the last in
+tens. The raw values here are whole hours: `T_8.0.3` went up by 6 in
 6 h 27 min, and 51157 h is 5.8 years. The counts are taken as whole too.
 
 The manual gives `8.5.4`/`8.5.5` as the main board's hardware and software
@@ -306,9 +362,7 @@ code the boiler doesn't know is left out of the reply. Asking for these as `U_`
 instead of `T_` gets no reply at all.
 
 Still unidentified (read-only, raw as captured): `T_4.8.0`=0,
-`T_19.1.6`=9. `T_2.5.7` (0/1) and `T_2.5.8` (28800) aren't
-in the manual; they are probably the anti-legionella switch and frequency, since
-`U_6.9.5.1` has the same 28800.
+`T_19.1.6`=9, `T_8.7.5` (see the burner run).
 
 ## Time program (`Func/TProg`) — read decoded
 

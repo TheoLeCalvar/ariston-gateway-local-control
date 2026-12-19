@@ -132,7 +132,13 @@ class CriticalWrites(unittest.TestCase):
     MANUAL = ("2.0.2", "2.2.0", "2.2.3", "2.2.8", "2.2.9", "2.3.1", "2.3.2",
               "2.3.3", "2.3.4", "2.4.7", "2.6.0", "2.6.1", "2.6.2", "2.6.3",
               "2.7.0", "2.7.1", "2.7.2", "2.8.0", "4.2.0", "4.2.5", "5.2.0",
-              "5.2.5", "6.2.0", "6.2.5")
+              "5.2.5", "6.2.0", "6.2.5",
+              # from the thermostat's manual
+              "2.2.6", "2.2.7", "2.3.0", "2.4.8", "3.4.0", "3.9.0", "6.16.0",
+              "7.1.0", "7.4.5", "7.9.1", "8.5.2", "8.6.1", "9.6.8", "9.7.1",
+              "9.14.1", "9.15.0", "10.1.0", "11.0.1", "14.2.0", "16.2.5",
+              "17.6.0", "17.7.1", "17.8.5", "17.16.1", "17.17.0", "19.0.0",
+              "19.2.0")
 
     def refused(self, resource, metrics, body=None):
         with self.assertRaises(critical.CriticalWriteError):
@@ -153,7 +159,7 @@ class CriticalWrites(unittest.TestCase):
     def test_other_writes_pass(self):
         # look-alikes of blocked numbers, and bodies without codes
         for code in ("U_3", "U_6.3.1.0.0", "U_6.9.0", "T_4.0.2", "U_2.3.10",
-                     "U_6.2", "U_12.3.1"):
+                     "U_6.2", "U_12.3.1", "U_6.16.6", "T_8.5.0", "T_2.5.7"):
             critical.check_write("Menu/Par", {code: ("INT32", 1)})
         critical.check_write("Func/Der", {}, override.build_der_body(1, True, 20, 1))
 
@@ -177,7 +183,7 @@ class Entities(unittest.TestCase):
             self.assertIn(code, codes)
         temps = [s for s in entities.SENSORS if s.device_class == "temperature"]
         self.assertTrue(all(s.prefix == "T_" for s in temps))
-        self.assertEqual({s.menu for s in temps}, {"4.3.0", "4.3.1", "4.2.5", "8.3.1", "8.3.2", "8.4.0"})
+        self.assertEqual({s.menu for s in temps}, {"4.3.0", "4.3.1", "4.2.5", "8.3.1", "8.3.2", "8.3.3", "8.4.0"})
 
     def test_active_zone_filtering(self):
         # zone 1 only: zone 2/3 numbers and their codes drop out; DHW stays
