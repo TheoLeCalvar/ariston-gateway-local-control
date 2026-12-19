@@ -1,0 +1,62 @@
+# Home Assistant package: reconnect the gateway's Wi-Fi through UniFi when it
+# stays offline (typically after the HA host and its MQTT broker rebooted).
+#
+# Install: put this file in /config/packages/ (with
+#   homeassistant:
+#     packages: !include_dir_named packages
+# in configuration.yaml), and replace the climate entity below with yours.
+
+shell_command:
+  ariston_wifi_reconnect: python3 /config/ariston_reconnect/unifi_reconnect.py
+
+automation:
+  - id: ariston_gateway_wifi_reconnect
+    alias: "Ariston: reconnect the gateway Wi-Fi when it stays offline"
+    mode: single
+    triggers:
+      # HA just started: give the gateway a chance to come back on its own
+      - trigger: homeassistant
+        event: start
+        id: start
+      # Gateway lost while HA was running (e.g. broker restarted)
+      - trigger: state
+        entity_id: climate.ariston_gateway_aabbccddeeff_zone_1
+        to: unavailable
+        for: "00:03:00"
+    actions:
+      - if:
+          - condition: trigger
+            id: start
+        then:
+          - wait_template: "{{ not is_state('climate.ariston_gateway_aabbccddeeff_zone_1', 'unavailable') }}"
+            timeout: "00:03:00"
+          - if: "{{ wait.completed }}"
+            then:
+              - stop: Gateway came back on its own
+      - repeat:
+          sequence:
+            # Exit 2 means the broker is still down: just try again later
+            - action: shell_command.ariston_wifi_reconnect
+              response_variable: kick
+              continue_on_error: true
+            - if: "{{ kick.returncode == 0 }}"
+              then:
+                - delay: "00:00:45"
+                # Retry the integration setup now instead of waiting for HA's backoff
+                - action: homeassistant.reload_config_entry
+                  target:
+                    entity_id: climate.ariston_gateway_aabbccddeeff_zone_1
+                - wait_template: "{{ not is_state('climate.ariston_gateway_aabbccddeeff_zone_1', 'unavailable') }}"
+                  timeout: "00:02:00"
+              else:
+                - action: system_log.write
+                  data:
+                    level: warning
+                    logger: ariston_reconnect
+                    message: "UniFi reconnect failed (exit {{ kick.returncode }}): {{ kick.stderr }}"
+                - delay: "00:02:00"
+          until:
+            - condition: template
+              value_template: >-
+                {{ not is_state('climate.ariston_gateway_aabbccddeeff_zone_1', 'unavailable')
+                   or repeat.index >= 5 }}

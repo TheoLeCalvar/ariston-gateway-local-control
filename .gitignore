@@ -12,3 +12,4 @@ connect-iot.crt
 captures/
 __pycache__/
 *.pyc
+extras/unifi-reconnect/unifi_reconnect.env
