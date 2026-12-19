@@ -4,6 +4,26 @@ All notable changes to the `ariston_local` Home Assistant integration. Versions
 follow the `manifest.json` version. Format based on
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.17.0] - 2026-12-19
+### Added
+- The device page shows the gateway's **model, serial number and firmware**
+  (including its Zigbee radio's). The gateway only sends them when it connects
+  to the broker, so they appear the next time it reconnects, and are kept after
+  that.
+- Four diagnostic sensors with the boiler's lifetime counters: burner hours for
+  heating and for DHW, flame failures, and ignition cycles.
+- Setpoint ranges and season-mode options now come from the gateway, which
+  reports the minimum, maximum and allowed values of every parameter. The built-in
+  ones are only used if it doesn't.
+- The project is now under the MIT license.
+### Fixed
+- Zone flow setpoints offered 20–80 °C whatever the boiler accepts. On the
+  author's, it is 30–75 °C for zone 1 and 35–82 °C for zones 2 and 3.
+### Changed
+- Rewrote the README and the deployment guide for people other than the author.
+- `extras/unifi-reconnect/`: a Home Assistant package that reconnects the
+  gateway's Wi-Fi through UniFi when it stays offline after a broker restart.
+
 ## [0.16.1] - 2026-11-04
 ### Fixed
 - A zone turned off over Zigbee (zone mode 0, active setpoint 5 °C) showed as

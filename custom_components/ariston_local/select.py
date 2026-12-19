@@ -21,7 +21,15 @@ class AristonSelect(AristonEntity, SelectEntity):
         super().__init__(coordinator, spec.menu, spec.name)
         self._label_to_raw = dict(spec.options)
         self._raw_to_label = {v: k for k, v in spec.options.items()}
-        self._attr_options = list(spec.options)
+
+    @property
+    def options(self) -> list[str]:
+        """The options the device accepts, plus the current one."""
+        lim = self._limits
+        if lim is None or lim.allowed is None:
+            return list(self._label_to_raw)
+        return [label for label, raw in self._label_to_raw.items()
+                if raw in lim.allowed or raw == self._raw]
 
     @property
     def current_option(self):

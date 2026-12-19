@@ -7,16 +7,18 @@ local broker.
 
 ## Prerequisites
 
-The gateway must be running in **Mode A** — connected to your local Mosquitto
-broker instead of the Ariston cloud (DNS override + self-signed cert; see
-[docs/03](../../docs/03-local-broker-and-bridge.md)). This integration is a second
+The gateway must be connected to your local Mosquitto broker instead of the
+Ariston cloud (DNS override + self-signed cert). Start with the
+[deployment guide](../../docs/07-deployment.md). This integration is a second
 MQTT client on that same broker; it publishes `Menu/Par` GET/PUT requests to the
 gateway and reads the replies.
 
 ## Install
 
-1. Copy `custom_components/ariston_local/` into your Home Assistant
-   `config/custom_components/` directory.
+1. In [HACS](https://hacs.xyz): ⋮ → **Custom repositories**, add
+   `https://github.com/TheoLeCalvar/ariston-gateway-local-control` with type
+   **Integration**, then download **Ariston Local**. Without HACS, copy
+   `custom_components/ariston_local/` into `config/custom_components/`.
 2. Restart Home Assistant.
 3. **Settings → Devices & Services → Add Integration → "Ariston Local"**.
 4. Enter:
@@ -43,13 +45,17 @@ catalog in [`entities.py`](entities.py):
   `set_override` service. Zones 2/3 are added once their `T_` codes are captured.
 
 - **Numbers** — zone comfort/eco setpoints, zone flow setpoints, DHW comfort
-  setpoint (°C, written with the correct ×10 scaling).
-- **Select** — Season mode (Eté/Hiver/OFF). Only *Winter* is label-confirmed; the
-  other options use the observed raw values — relabel in `entities.py` once mapped.
+  setpoint (°C, written with the correct ×10 scaling). Their minimum and maximum
+  are the ones the gateway reports.
+- **Select** — Season mode (Summer / Winter / Heating only / Off), limited to
+  the modes the gateway says it accepts.
 - **Switches** — anti-legionella, internet time, internet weather.
 - **Sensors** — Wi-Fi signal, anti-legionella frequency, and live temperatures
-  (zone 1 room temp, zone 1 active setpoint, boiler flow temp) read from the `T_`
-  technical channel.
+  (zone 1 room temp, zone 1 active setpoint, boiler flow temp) and heating water
+  pressure, read from the `T_` technical channel.
+- **Boiler counters** (diagnostic) — burner hours for heating and DHW, flame
+  failures and ignition cycles since the boiler was new (see
+  [docs/05](../../docs/05-menu-parameters.md)).
 - **Energy sensors** — heating and DHW gas energy (kWh) from the `Stat/cWh`
   channel, mapping confirmed against the app's energy screen (see
   [docs/06](../../docs/06-roadmap.md)):
@@ -85,6 +91,11 @@ catalog in [`entities.py`](entities.py):
   up here. To *change* it, use the `set_time_program` service (read-modify-write,
   confirmed on hardware) or the weekly **schedule card** in [`lovelace/`](../../lovelace/).
 
+The device page also shows the **gateway's model, serial number and firmware**.
+The gateway only announces them when it connects to the broker, so after a first
+install they stay empty until it next reconnects (power-cycle it to get them
+now). The boiler's own model and firmware aren't available.
+
 ## Services
 
 - `ariston_local.set_override` — hold a zone at a temperature for a duration
@@ -109,7 +120,8 @@ device's `response.code` (200 = accepted), logged on anything else.
 
 ## Code layout
 
-- **Protocol layer** — `kura.py` (KuraPayload protobuf), `menu.py` (parameter
+- **Protocol layer** — `kura.py` (KuraPayload protobuf), `identity.py` (the
+  gateway's self-description), `limits.py` (accepted ranges and values), `menu.py` (parameter
   map, scaling), `energy.py`, `override.py`, `tprog.py`, `entities.py` (the
   entity catalog). Pure Python, no Home Assistant imports.
 - **`gateway.py`** — the blocking MQTT request/reply client on top of it.
@@ -139,35 +151,6 @@ pip install -r requirements_test.txt && pytest
 change, that change would rename entities (and orphan their history) for
 existing installs.
 
-## Status
+## Versions
 
-See [`CHANGELOG.md`](../../CHANGELOG.md) for the full per-version history.
-
-Version 0.14.0 — internal restructuring (typed runtime data, one shared write
-path, generic coordinator) plus an HA-level test suite; fixes an MQTT
-connection leak on setup retries. Entities are unchanged. Needs HA ≥ 2025.1.
-
-Version 0.13.0 — lifetime energy totals (monotonic `total_increasing` counters)
-for the Energy dashboard; the month/trailing-year figures become diagnostic
-read-outs (the rolling year window is no longer mis-fed as a counter).
-
-Version 0.12.0 — holiday mode and the temporary override are now editable from
-the UI via native entities (a "Holiday until" datetime, an "Override duration"
-number, and clear buttons) — no custom card required. Switching a zone back to
-Auto also cancels any active override.
-
-Version 0.11.1 — fix the switch platform failing to load.
-
-Version 0.11.0 — an **active-zones** option (hide zones 2/3 on a single-zone
-system; they stop being polled and shown).
-
-Version 0.10.0 — local-first weekly schedule: faster `Func/TProg` poll (5 min), a
-legible `schedule` attribute, read-back verify on writes, and a weekly-grid
-Lovelace card in [`lovelace/`](../../lovelace/). Single "Wi-Fi signal" sensor.
-
-Version 0.9.0 — adds native holiday/absence mode (Func/SpecF) services + a Holiday binary sensor, plus a water-pressure sensor, on top of 0.8.x burner/Wi-Fi sensors.
-
-Version 0.5.0 — adds a per-zone `climate` entity (zone 1) on top of 0.4.0's live
-temperature sensors and confirmed enum labels. Current temp + active setpoint come
-from the `T_` reads; target changes go through the native override. Zones 2/3
-await a capture of their `T_` codes.
+See [`CHANGELOG.md`](../../CHANGELOG.md). Needs Home Assistant 2025.1 or newer.

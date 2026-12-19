@@ -26,13 +26,25 @@ class AristonNumber(AristonEntity, NumberEntity):
     def __init__(self, coordinator, spec: entities.NumberSpec):
         super().__init__(coordinator, spec.menu, spec.name)
         self._scale = menu.meta(spec.menu).get("scale")
-        self._attr_native_min_value = spec.min
-        self._attr_native_max_value = spec.max
+        self._spec = spec
         self._attr_native_step = spec.step
         if spec.unit == "°C":
             self._attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
         else:
             self._attr_native_unit_of_measurement = spec.unit
+
+    # The device's own range when it reports one, else the catalog's.
+    @property
+    def native_min_value(self) -> float:
+        lim = self._limits
+        return (menu.apply_scale(lim.min, self._scale) if lim and lim.bounded
+                else self._spec.min)
+
+    @property
+    def native_max_value(self) -> float:
+        lim = self._limits
+        return (menu.apply_scale(lim.max, self._scale) if lim and lim.bounded
+                else self._spec.max)
 
     @property
     def native_value(self):

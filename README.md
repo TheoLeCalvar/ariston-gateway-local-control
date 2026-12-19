@@ -1,95 +1,148 @@
-# Ariston gateway — local control
+# Ariston Local
 
-Reverse-engineering local access to the Ariston Wi-Fi + Zigbee gateway, which has
-no local API and talks only to Eurotech's Everyware Cloud over MQTT/TLS. The goal
-is local monitoring and control for a Home Assistant integration, without the
-cloud round-trip.
+Local control of an Ariston boiler through its Wi-Fi + Zigbee gateway, from
+Home Assistant, with no cloud round-trip.
 
-## Status
+The gateway has no local API: it only talks to Ariston's cloud, over MQTT/TLS.
+It doesn't check the cloud broker's certificate though, so a DNS override can
+send it to a broker of your own. This repository has what you need for that:
 
-- ✅ Established the gateway has **no local service** (full port scan, mDNS, SSDP, CoAP all negative).
-- ✅ Identified the cloud endpoint: **`broker-ari.everyware-cloud.com:8883`** (Eurotech Everyware Cloud, MQTT/TLS).
-- ✅ Confirmed the gateway **does not validate the broker TLS cert** → a local broker can take over the connection via a DNS override.
-- ✅ Mapped the MQTT topic namespace and decoded the **Kura/Kapua protobuf** payload format.
-- ✅ Tooling: stdlib payload **decoder + encoder**, capture analyzer, request/reply client, live monitor, transparent MITM proxy, bridge config.
-- ✅ Tests: round-trip codec + analyzer + eBUS-parser unit tests (`tools/test_kura.py`, stdlib only).
-- ✅ Decoded the hex metric-name structure as **BridgeNet-over-eBUS register IDs** (little-endian register + `0xFE` broadcast + zone), confirmed against community registers (`6810` flow, `6910` return, `c04b` status). See [docs/04](docs/04-ebus-parameters.md).
-- ⬜ Build the command dictionary (`GET`/`PUT`/`EXEC` resources) by capturing the official app via the MITM proxy (use `tools/analyze_capture.py` to roll up the log).
-- ✅ Found the real **config channel**: the `Menu/Par` resource reads/writes settings by installer-menu code (`U_6.3.1.0.0` = menu 6.3.1.0.0). Mapped the codes to the web installer menu and confirmed ×10 temperature scaling + enums. See [docs/05](docs/05-menu-parameters.md).
-- ✅ Confirmed the **write** format from a captured PUT: `PUT Menu/Par` with the code as the metric name (`U_3 = 1`), no timestamp — reproduced byte-for-byte. `tools/write_menu.py` writes scaling-aware, dry-run + confirm by default.
-- ✅ Tooling: `read_menu.py`/`write_menu.py` read and write menu params in Mode A; `menu_params.py`/`.json` decode and annotate them.
-- ✅ **Full local control confirmed on hardware** (Mode A): read a parameter, wrote a setpoint, and the thermostat's own display updated — no cloud involved.
-- ✅ **Home Assistant integration** (`custom_components/ariston_local/`): local-MQTT custom component exposing setpoints (numbers), season mode (select), toggles (switches) and sensors via the Menu/Par protocol. First version; see its [README](custom_components/ariston_local/README.md).
-- ⬜ Add a `climate` entity per zone (needs a confirmed current-temperature source) and expand the parameter map.
-- ⬜ Confirm per-register scaling/enums on this model and expand `tools/ebus_registers.json` from captures.
-- ⬜ Drive the device from a local client / HA integration.
+- a **Home Assistant integration**
+  ([`custom_components/ariston_local`](custom_components/ariston_local/README.md)):
+  thermostat, setpoints, weekly schedule, holiday mode, energy totals, pressure,
+  burner state and counters;
+- the **broker** configuration the gateway connects to ([`broker/`](broker/));
+- an optional **schedule card** for dashboards ([`lovelace/`](lovelace/README.md));
+- the reverse-engineered **protocol notes** ([`docs/`](docs/)) and the
+  **command-line tools** used to work it out ([`tools/`](tools/)).
 
-## Device under test
+This is an independent project, not affiliated with or supported by Ariston.
+
+## Will it work with my boiler?
+
+It is developed and tested on **one** installation:
 
 | | |
 |---|---|
-| IP | `192.168.42.114` |
-| MAC / client-id | `AABBCCDDEEFF` (Espressif) |
-| MQTT username | `AABBCCDDEEFF-XXXXXXXXXX` |
-| Cloud broker | `broker-ari.everyware-cloud.com:8883` (AWS eu-west-1) |
+| Gateway model (as it reports itself) | `REM4_OT_ZB` |
+| Gateway firmware | `105.15.15b` |
+| Cloud broker it connects to | `broker-ari.everyware-cloud.com:8883` |
+| Boiler | Chaffoteaux Green Link (its manual covers the Urbia and Serelia), gas, one heating zone |
 
-## Repo layout
+Other setups may work but are untested. Two things to check first:
 
-```
-docs/
-  01-discovery.md            how we found the cloud-only MQTT architecture
-  02-mqtt-protocol.md        topics, connection, Kura payload format + examples
-  03-local-broker-and-bridge.md  the three interception modes + safety
-  04-ebus-parameters.md      decoding the hex metric names into eBUS registers
-  05-menu-parameters.md      the Menu/Par config channel (U_/T_ codes ↔ app menu)
-  06-roadmap.md              plan for override / holidays / energy features
-broker/
-  make-cert.sh               generate the self-signed server cert
-  mosquitto.conf             Mode A: fully local broker
-  mosquitto-bridge.conf      Mode C: local broker bridged to the real cloud
-custom_components/
-  ariston_local/             Home Assistant integration (local MQTT, Menu/Par)
-tools/
-  _component.py              puts the integration's protocol modules on sys.path
-  kura_decode.py             Kura/Kapua payload decoder CLI (codec: ariston_local/kura.py)
-  kura_encode.py             Kura payload encoder CLI (inverse of the decoder)
-  kura_client.py             Mode A: send GET/PUT/EXEC, read the matching REPLY
-  sweep_registers.py         Mode A: actively GET named resources (GET-only)
-  read_menu.py               Mode A: read installer-menu params via Menu/Par
-  write_menu.py              Mode A: write params (PUT Menu/Par), scaling-aware
-  menu_params.py             decode U_/T_ menu codes + enrich (ariston_local/menu.py)
-  stat_decode.py             decode Stat/cWh energy series (ariston_local/energy.py)
-  tprog_roundtrip.py         Mode A: reversible Func/TProg write test (ariston_local/tprog.py)
-  analyze_capture.py         roll an mqtt_mitm log up into a command dictionary
-  ebus_params.py             decode hex metric names into eBUS registers + enrich
-  ebus_registers.json        extensible map of known eBUS registers → meaning
-  test_kura.py               stdlib unit tests for the codec, analyzer + eBUS parser
-  live_monitor.sh            subscribe to all topics, print decoded JSON
-  mqtt_mitm.py               Mode B: transparent TLS proxy, logs every packet
-  resolve_real.sh            resolve the real cloud IP past a DNS override
-```
+- **Which cloud your gateway uses.** Look in your router's or DNS server's log:
+  it must connect to `broker-ari.everyware-cloud.com`. Gateways that use another
+  host are not supported.
+- **Zones.** Zones 2 and 3 have setpoints but no thermostat entity yet.
 
-## Quick start
+If you try it on something else, an
+[issue](https://github.com/TheoLeCalvar/ariston-gateway-local-control/issues)
+with the model and the result is welcome. Remove MAC addresses and serial
+numbers from any log you post.
 
-```bash
-# 1. cert
-cd broker && ./make-cert.sh && cd ..
+## What you need
 
-# 2. capture the official app's commands (app stays online)
-tools/resolve_real.sh
-sudo python3 -I tools/mqtt_mitm.py \
-  --cert broker/server.crt --key broker/server.key --log mitm.jsonl
-#    ...then point the gateway's DNS at this host and power-cycle it (see docs/03)
+- Home Assistant **2025.1 or newer** ([HACS](https://hacs.xyz) recommended).
+- A machine that is always on to run a Mosquitto broker, e.g. with Docker. It
+  can be the one running Home Assistant.
+- A DNS server on your network where you can override one name (most routers,
+  Pi-hole, AdGuard Home, dnsmasq…).
 
-# decode a raw payload at any time
-python3 -I tools/kura_decode.py some-payload.bin
-```
+**What you give up:** while the override is active, the official Ariston app
+shows the boiler offline. Removing the override and restarting the gateway
+brings the cloud back.
 
-See [docs/03](docs/03-local-broker-and-bridge.md) for the DNS override, the three
-modes, and safety notes (notably: never publish to the `DEPLOY-V2` firmware topic).
+## Deploy
+
+The short version; [docs/07](docs/07-deployment.md) has the details, the checks
+to make at each step and a troubleshooting table.
+
+1. **Start the broker** on the always-on machine:
+
+   ```bash
+   git clone https://github.com/TheoLeCalvar/ariston-gateway-local-control.git
+   cd ariston-gateway-local-control/broker
+   ./make-cert.sh
+   PUID=$(id -u) PGID=$(id -g) docker compose up -d
+   ```
+
+2. **Override DNS** so that `broker-ari.everyware-cloud.com` resolves to that
+   machine's LAN address.
+3. **Power-cycle the gateway**, then check that it arrives:
+   `docker compose logs -f` shows a new client whose id is the gateway's MAC.
+   Note that MAC.
+4. **Install the integration**: in HACS, ⋮ → *Custom repositories*, add
+   `https://github.com/TheoLeCalvar/ariston-gateway-local-control` with type
+   *Integration*, download **Ariston Local**, and restart Home Assistant.
+5. **Add it**: Settings → Devices & services → Add integration → *Ariston
+   Local*, with the broker's address, port `8883` and the gateway's MAC.
 
 ## Safety
 
-`PUT` writes real setpoints on a real boiler. Prefer `GET` while mapping the
-protocol, keep `server.key` out of git, and revert the DNS override if you take
-the broker host down so the gateway can reach the cloud again.
+- **The broker accepts anyone who can reach it.** The gateway needs an anonymous
+  listener, and whoever can connect to port 8883 can control the boiler. Keep it
+  on your LAN, never forward that port, and firewall it to the gateway and Home
+  Assistant if you can.
+- **Writes change a real boiler.** The boiler keeps running its own schedule and
+  safety logic if Home Assistant or the broker is down, but know how to revert a
+  setting from its panel before your first write.
+- **Never publish to the `DEPLOY-V2` topic**: it is the firmware update channel.
+  The integration and the tools refuse to.
+- Keep `server.key` out of git (it is ignored here).
+
+## Repository layout
+
+```
+custom_components/ariston_local/   Home Assistant integration
+broker/                            Mosquitto config, Docker Compose file, certificate script
+lovelace/                          weekly schedule card
+extras/unifi-reconnect/            reconnect the gateway's Wi-Fi through UniFi if it stays offline
+docs/
+  01-discovery.md                  how the cloud-only MQTT architecture was found
+  02-mqtt-protocol.md              topics, connection, Kura payload format
+  03-local-broker-and-bridge.md    the three interception modes
+  04-ebus-parameters.md            hex metric names as eBUS registers
+  05-menu-parameters.md            Menu/Par, the configuration channel
+  06-roadmap.md                    override, holiday and energy resources
+  07-deployment.md                 full deployment guide
+tools/                             protocol CLIs (read/write parameters, capture, decode)
+tests/                             Home Assistant tests for the integration
+```
+
+## Working on the protocol
+
+The tools need Python 3 and the Mosquitto clients (`mosquitto_sub`,
+`mosquitto_pub`); no Python packages. With the gateway on your local broker:
+
+```bash
+# everything the gateway publishes, decoded
+MQTT_HOST=<broker> tools/live_monitor.sh
+
+# read parameters (a dry run without --send)
+tools/read_menu.py U_3 T_8.4.0 --host <broker> --client <GATEWAY_MAC> \
+  --cafile broker/server.crt --send
+```
+
+To see what the official app sends, `tools/mqtt_mitm.py` sits between the gateway
+and the real cloud and logs every message; see
+[docs/03](docs/03-local-broker-and-bridge.md). Captures contain your gateway's
+identifiers: don't share them unedited.
+
+Tests:
+
+```bash
+python3 tools/test_kura.py
+python3 -I custom_components/ariston_local/tests/test_protocol.py
+pip install -r requirements_test.txt && pytest      # in a virtual environment
+```
+
+## License
+
+[MIT](LICENSE).
+
+The integration's one dependency, [paho-mqtt](https://github.com/eclipse-paho/paho.mqtt.python)
+(EPL-2.0 or BSD-3-Clause), is installed by Home Assistant and not included here.
+`tools/ebus_registers.json` lists register numbers and meanings documented by the
+community projects credited in [docs/04](docs/04-ebus-parameters.md#sources); it
+is only used by the command-line tools. Ariston is a trademark of its owner.

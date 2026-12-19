@@ -6,7 +6,7 @@ talks only to a cloud MQTT broker.
 ## The device
 
 - IP: `192.168.42.114`
-- MAC: `AA:BB:CC:DD:EE:FF` → OUI **Espressif** (ESP32/ESP8266-class module)
+- MAC: `AA:BB:CC:DD:EE:FF` (placeholder) → OUI **Espressif** (ESP32/ESP8266-class module)
 - Role: Ariston boiler Wi-Fi + Zigbee gateway
 
 ## Port / service scan

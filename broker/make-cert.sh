@@ -3,7 +3,7 @@
 # gateway. Whether it is accepted depends on the gateway: the everyware-cloud
 # gateway does NOT validate it, so the right CN/SAN is enough. An AWS-IoT-era
 # gateway may validate against a baked-in CA, in which case this won't be
-# accepted (see docs/08).
+# accepted (untested).
 #
 # Usage: make-cert.sh [HOSTNAME] [OUT_PREFIX]
 #   make-cert.sh                                   -> server.crt/key, CN broker-ari.everyware-cloud.com

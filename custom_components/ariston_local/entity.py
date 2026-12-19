@@ -11,6 +11,7 @@ from homeassistant.helpers.update_coordinator import (
 from . import menu
 from .const import DOMAIN, MANUFACTURER
 from .coordinator import AristonCoordinator
+from .limits import Limits
 
 
 def entry_mac(entry: ConfigEntry) -> str:
@@ -59,6 +60,11 @@ class AristonEntity(AristonCoordinatorEntity):
         """The raw device value for this entity's code, or None."""
         data = self.coordinator.data or {}
         return data.get(self._code)
+
+    @property
+    def _limits(self) -> Limits | None:
+        """What the device accepts for this entity's code, if it said so."""
+        return self.coordinator.gateway.limits.get(self._code)
 
     @property
     def available(self) -> bool:

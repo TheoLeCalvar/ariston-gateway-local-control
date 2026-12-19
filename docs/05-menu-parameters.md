@@ -158,6 +158,58 @@ pinned these:
   and **writable** — the app PUT `Menu/Par T_4.0.2=510` when set to 51 °C (note it
   writes the `T_` code, not a `U_` one). Documented; not yet exposed as an entity.
 
+### Limits and allowed values (reply body)
+
+Besides the values in its metrics, a `Menu/Par` reply has a body (field 5001) with
+one entry per code read:
+
+```
+entry (field 1) { 1:code  2:min  3:max  4:allowed values }
+```
+
+`min` and `max` are raw (so ×10 for temperatures) and left out when 0. Read-only
+measurements report the full int16 range, meaning no limit. Field 4 is only there
+for enums: one byte, where bit *n* set means value *n* can be written.
+
+| code | min–max | field 4 | reading |
+|---|---|---|---|
+| `U_6.3.0.0` (zone 1 flow setpoint) | 300–750 | | 30–75 °C |
+| `U_6.3.0.2`, `U_6.3.0.4` (zones 2, 3) | 350–820 | | 35–82 °C |
+| `U_6.3.1.*` (comfort/eco) | 100–300 | | 10–30 °C |
+| `U_6.9.0` (DHW comfort) | 400–650 | | 40–65 °C |
+| `U_3` (season mode) | 0–5 | `0x27` | 0, 1, 2, 5: the app's four modes |
+| `U_0.0` (zone mode) | 0–3 | `0x0c` | 2, 3: off (0) is reported, not accepted |
+| `U_6.9.2` (COMFORT function) | 0–5 | `0x07` | 0, 1, 2 |
+
+The min/max part is also described by
+[broker-ari](https://github.com/fustom/broker-ari), a broker for Ariston water
+heaters. The meaning of field 4 is inferred from the three enums above. The
+integration decodes both in `limits.py`.
+
+### Boiler statistics (menu 8.1)
+
+Lifetime counters kept by the boiler, exposed as diagnostic sensors:
+
+| code | raw | meaning |
+|---|---|---|
+| `T_8.1.0` | 3417 | burner hours, heating |
+| `T_8.1.1` | 320 | burner hours, DHW |
+| `T_8.1.2` | 189 | flame failures |
+| `T_8.1.3` | 39892 | ignition cycles |
+| `T_8.1.4` | 46 | average heating request, minutes (not exposed) |
+
+The meanings come from an
+[Ariston installer manual](https://laundry.manualsonline.com/manuals/mfg/ariston/gcn4711665_24_kw.html?p=46)
+for another model, where the boiler's screen shows the first four in tens. The raw
+values here are taken as whole hours and counts: at ten times that, the energy the
+gateway reports would mean a burner averaging about 0.5 kW, far below what it can
+modulate down to.
+
+The same manual gives `8.5.4`/`8.5.5` as the main board's hardware and software
+versions, but they read 0 here, so the boiler's own firmware isn't available. A
+code the boiler doesn't know is left out of the reply. Asking for these as `U_`
+instead of `T_` gets no reply at all.
+
 Still unidentified (read-only, raw as captured): `T_2.2.8`=3, `T_2.5.7`=0/1
 (writable flag), `T_2.5.8`=28800 (≈8 h), `T_4.2.3`=50, `T_4.3.4`=0, `T_4.8.0`=0,
 `T_19.1.6`=9.

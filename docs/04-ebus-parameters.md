@@ -130,11 +130,17 @@ The gateway's `MQTT/BIRTH` message identifies it:
 | field | value |
 |---|---|
 | `display_name` | `REM4_OT_ZB` (REM4 OpenTherm + Zigbee gateway) |
-| `serial_number` | `XXXXXXXXXXXX` |
+| `serial_number` | `XXXXXXXXXXXX` (redacted) |
 | `firmware_version` / `kura_version` | `105.15.15b` (Eurotech ESF/Kura 105) |
-| `connection_interface` | `<AP-MAC>-<SSID>` |
+| `connection_interface` | `<access point MAC>-<SSID>` (redacted) |
 | `custom_attribute2` (ZB_FwVer) | `10.00.26` (Zigbee firmware) |
 | `application_ids` | `DEPLOY-V2` |
+
+It also has `uptime`, `connection_ip`, `bios_version` and `os_version`;
+`model_name`, `model_id` and `part_number` are `N/A`. The message is sent on each
+connection and not retained, so a client only sees it if it is already listening.
+The integration reads it to fill in the device's model, serial number and
+firmware (`identity.py`).
 
 ## Extending the map
 

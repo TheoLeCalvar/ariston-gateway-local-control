@@ -9,11 +9,13 @@ setup/unload of the gateway connection.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.helpers import entity_registry as er
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -22,6 +24,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.ariston_local.clock import to_device as _device_time
 from custom_components.ariston_local.const import DOMAIN
+from custom_components.ariston_local.limits import Limits
 
 MAC = "AABBCCDDEEFF"
 GATEWAY = "custom_components.ariston_local.AristonGateway"
@@ -31,6 +34,7 @@ GATEWAY = "custom_components.ariston_local.AristonGateway"
 EXPECTED_UNIQUE_IDS = sorted(f"{MAC}_{key}" for key in [
     # Menu/Par parameters (menu code as read: U_ user / T_ technical)
     "T_19.1.1", "T_2.1.0", "T_4.3.0", "T_4.3.1", "T_8.2.9", "T_8.4.0",
+    "T_8.1.0", "T_8.1.1", "T_8.1.2", "T_8.1.3",
     "U_3", "U_6.16.6", "U_6.16.7", "U_6.3.0.0", "U_6.3.0.2", "U_6.3.0.4",
     "U_6.3.1.0.0", "U_6.3.1.0.1", "U_6.3.1.1.0", "U_6.3.1.1.1",
     "U_6.3.1.2.0", "U_6.3.1.2.1", "U_6.9.0", "U_6.9.5.0", "U_6.9.5.1",
@@ -54,6 +58,7 @@ class FakeGateway:
 
     def __init__(self, host, port, mac, **kwargs):
         self.calls: list[tuple] = []
+        self.on_identity = kwargs.get("on_identity")
         self.reads = 0                      # Menu/Par polls
         self.holds: dict[int, dict] = {}    # zone -> active Func/Der hold
         self.holiday = {"mode": 1, "end": 0}
@@ -62,6 +67,7 @@ class FakeGateway:
                       (6, 2): [1000, 2000], (9, 2): [500],
                       (6, 4): [3000, 4000], (9, 4): [700]}
         self.stats_fail = False
+        self.limits: dict[str, Limits] = {}  # what the device accepts per code
         self.values: dict[str, int] = {}    # per-code reads, default 200 below
         FakeGateway.instances.append(self)
 
@@ -212,6 +218,99 @@ async def test_energy_total_counts_the_two_hour_blocks(hass, fake_gateway):
     await entry.runtime_data.stats.async_refresh()
     await hass.async_block_till_done()
     assert value() == 2.408
+
+
+async def test_device_limits_bound_the_entities(hass, fake_gateway):
+    entry, gw = await _setup(hass)
+    flow = _entity_id(hass, entry, f"{MAC}_U_6.3.0.0")
+    comfort = _entity_id(hass, entry, f"{MAC}_U_6.3.1.0.0")
+    season = _entity_id(hass, entry, f"{MAC}_U_3")
+
+    def bounds(entity_id):
+        attrs = hass.states.get(entity_id).attributes
+        return attrs["min"], attrs["max"]
+
+    assert bounds(flow) == (20, 80)                     # nothing reported: catalog
+    assert hass.states.get(season).attributes["options"] == [
+        "Summer", "Winter", "Heating only", "Off"]
+
+    gw.limits = {"U_6.3.0.0": Limits(300, 750),
+                 "U_6.3.1.0.0": Limits(-32768, 32767),  # = no limit
+                 "U_3": Limits(0, 5, frozenset({0, 1}))}
+    gw.values.update({"U_6.3.0.0": 500, "U_3": 5})
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert bounds(flow) == (30, 75)
+    assert bounds(comfort) == (10, 30)
+    # the current value stays listed even if it can't be chosen again
+    assert hass.states.get(season).attributes["options"] == ["Summer", "Winter", "Off"]
+
+    with pytest.raises(ServiceValidationError):         # refused before any write
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": flow, "value": 78}, blocking=True)
+    assert not [c for c in gw.calls if c[0] == "write"]
+
+
+async def test_real_client_collects_limits_with_a_read():
+    from custom_components.ariston_local.gateway import AristonGateway
+
+    gw = AristonGateway("127.0.0.1", 8883, MAC)
+    reply = {"metrics": {"response.code": 200, "U_3": 1}, "body": "0a0a0a03555f331805220127"}
+    with patch.object(gw, "_request", return_value=reply):
+        assert gw.read(["U_3"]) == {"U_3": 1}
+        assert gw.limits["U_3"].allowed == {0, 1, 2, 5}
+        reply["body"] = "not hex"                       # must not fail the read
+        assert gw.read(["U_3"]) == {"U_3": 1}
+    assert gw.limits["U_3"].max == 5                    # last good ones are kept
+
+
+async def test_boiler_counters(hass, fake_gateway):
+    entry, gw = await _setup(hass)
+    gw.values.update({"T_8.1.0": 3417, "T_8.1.3": 39892, "T_8.1.1": 32767})
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    hours = hass.states.get(_entity_id(hass, entry, f"{MAC}_T_8.1.0"))
+    assert (hours.state, hours.attributes["unit_of_measurement"]) == ("3417", "h")
+    assert hours.attributes["state_class"] == "total_increasing"
+    ignitions = hass.states.get(_entity_id(hass, entry, f"{MAC}_T_8.1.3"))
+    assert ignitions.state == "39892"
+    # the device's not-available sentinel is unknown, not text in a numeric sensor
+    dhw = hass.states.get(_entity_id(hass, entry, f"{MAC}_T_8.1.1"))
+    assert dhw.state == "unknown"
+
+
+async def test_gateway_identity_is_kept_on_the_device(hass, fake_gateway):
+    entry, gw = await _setup(hass)
+
+    def device():
+        (dev,) = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+        return dev
+
+    name = device().name
+    assert device().sw_version is None      # nothing until the gateway connects
+    # delivered from the MQTT thread, like the real client does
+    await hass.async_add_executor_job(gw.on_identity, {
+        "model": "REM4_OT_ZB", "serial_number": "SERIAL", "sw_version": "105.15.15b"})
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    dev = device()                          # survives a reload with no new message
+    assert (dev.model, dev.serial_number, dev.sw_version, dev.name) == (
+        "REM4_OT_ZB", "SERIAL", "105.15.15b", name)
+
+
+async def test_real_client_reads_the_birth_message():
+    # (imported here: the fixture patches the name in the package, not this class)
+    from custom_components.ariston_local import kura
+    from custom_components.ariston_local.gateway import AristonGateway
+
+    seen = []
+    gw = AristonGateway("127.0.0.1", 8883, MAC, on_identity=seen.append)
+    payload = kura.encode_payload({"display_name": "REM4_OT_ZB", "model_name": "N/A"})
+    topic = f"$EDC/ari/{MAC}/MQTT/BIRTH"
+    gw._on_message(None, None, SimpleNamespace(topic=topic, payload=payload))
+    gw._on_message(None, None, SimpleNamespace(topic=topic, payload=b"\xff\xff"))
+    assert seen == [{"model": "REM4_OT_ZB"}]
 
 
 async def test_buttons(hass, fake_gateway):

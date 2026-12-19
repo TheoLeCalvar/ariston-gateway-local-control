@@ -12,7 +12,9 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import clock  # noqa: E402
+import identity  # noqa: E402
 import kura  # noqa: E402
+import limits  # noqa: E402
 import menu  # noqa: E402
 import entities  # noqa: E402
 import energy  # noqa: E402
@@ -35,6 +37,52 @@ class Kura(unittest.TestCase):
         # field 2 (KuraPosition) is rare but surfaced as hex, not dropped
         out = kura.decode_payload(bytes.fromhex("1203aabbcc"))
         self.assertEqual(out["position"], "aabbcc")
+
+
+class Identity(unittest.TestCase):
+    """The BIRTH fields as the REM4 gateway sends them (serial replaced)."""
+    BIRTH = {"uptime": "16", "display_name": "REM4_OT_ZB", "model_name": "N/A",
+             "serial_number": "000000X00000", "firmware_version": "105.15.15b",
+             "custom_attribute1": "ZB_FwVer", "custom_attribute2": "10.00.26"}
+
+    def _parse(self, metrics):
+        return identity.parse_birth(kura.decode_payload(kura.encode_payload(metrics)))
+
+    def test_birth_fields(self):
+        self.assertEqual(self._parse(self.BIRTH), {
+            "model": "REM4_OT_ZB", "serial_number": "000000X00000",
+            "sw_version": "105.15.15b (Zigbee 10.00.26)"})
+
+    def test_empty_fields_are_left_out(self):
+        self.assertEqual(self._parse({"model_name": "N/A", "serial_number": ""}), {})
+        self.assertEqual(self._parse({"firmware_version": "1.2"}), {"sw_version": "1.2"})
+
+
+class LimitsDecode(unittest.TestCase):
+    def _entry(self, code, *fields):
+        entry = kura._ld(1, code.encode()) + b"".join(fields)
+        return kura._ld(1, entry)
+
+    def _int(self, num, value):
+        return kura._key(num, 0) + kura._varint(value)
+
+    def test_range_and_allowed_values(self):
+        body = (self._entry("U_6.3.0.0", self._int(2, 300), self._int(3, 750))
+                + self._entry("U_3", self._int(3, 5), kura._ld(4, b"\x27"))
+                + self._entry("T_4.3.0", self._int(2, -32768), self._int(3, 32767)))
+        out = limits.decode_reply_body_hex(body.hex())
+        self.assertEqual(out["U_6.3.0.0"], limits.Limits(300, 750))
+        self.assertTrue(out["U_6.3.0.0"].bounded)
+        self.assertEqual(out["U_3"], limits.Limits(0, 5, frozenset({0, 1, 2, 5})))
+        self.assertFalse(out["T_4.3.0"].bounded)
+
+    def test_season_options_match_the_devices(self):
+        season = next(s for s in entities.SELECTS if s.menu == "3")
+        self.assertEqual(set(season.options.values()), limits._allowed(b"\x27"))
+
+    def test_unknown_mask_and_empty_body(self):
+        self.assertIsNone(limits._allowed(b"\x01\x02"))
+        self.assertEqual(limits.decode_reply_body_hex(""), {})
 
 
 class Menu(unittest.TestCase):

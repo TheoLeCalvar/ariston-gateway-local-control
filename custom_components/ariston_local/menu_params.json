@@ -42,6 +42,10 @@
     "8.2.9": {"label": "Heating water pressure",     "fr": "Pression circuit chauffage", "unit": "bar", "scale": "x10", "confidence": "observed-on-device"},
     "8.3.0": {"label": "DHW temperature/setpoint (≈50°C)", "unit": "C", "scale": "x10", "confidence": "guess"},
     "8.3.5": {"label": "DHW tank temperature (no sensor / N/A)", "unit": "C", "scale": "x10", "confidence": "observed-on-device"},
-    "8.4.0": {"label": "Boiler flow temperature",    "fr": "Température départ chaudière", "unit": "C", "scale": "x10", "confidence": "observed-on-device"}
+    "8.4.0": {"label": "Boiler flow temperature",    "fr": "Température départ chaudière", "unit": "C", "scale": "x10", "confidence": "observed-on-device"},
+    "8.1.0": {"label": "Burner hours, heating",      "unit": "h", "confidence": "manual, scale inferred"},
+    "8.1.1": {"label": "Burner hours, DHW",          "unit": "h", "confidence": "manual, scale inferred"},
+    "8.1.2": {"label": "Flame failures",             "confidence": "manual, scale inferred"},
+    "8.1.3": {"label": "Ignition cycles",            "confidence": "manual, scale inferred"}
   }
 }

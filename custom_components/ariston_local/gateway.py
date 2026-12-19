@@ -11,10 +11,11 @@ import secrets
 import ssl
 import threading
 import uuid
+from collections.abc import Callable
 
 import paho.mqtt.client as mqtt
 
-from . import kura, menu, energy, override, tprog
+from . import identity, kura, limits, menu, energy, override, tprog
 from .const import SPECF_HOLIDAY_MODE, SPECF_IDLE_MODE
 
 _LOGGER = logging.getLogger(__name__)
@@ -28,7 +29,8 @@ def _metric(reply: dict, name: str):
 
 class AristonGateway:
     def __init__(self, host, port, mac, *, account="ari", app="ar1",
-                 cafile=None, requester=None):
+                 cafile=None, requester=None,
+                 on_identity: Callable[[dict[str, str]], None] | None = None):
         self.host = host
         self.port = int(port)
         self.mac = mac
@@ -36,6 +38,14 @@ class AristonGateway:
         self.app = app
         self.cafile = cafile
         self.requester = requester or f"ha-{secrets.token_hex(4)}"
+
+        # called from the MQTT thread with identity.parse_birth()'s fields each
+        # time the gateway (re)connects to the broker
+        self._on_identity = on_identity
+
+        # what the device accepts per code, refreshed by every read(); replaced,
+        # never mutated, since entities look it up from the event loop
+        self.limits: dict[str, limits.Limits] = {}
 
         self._pending: dict[str, dict] = {}
         self._events: dict[str, threading.Event] = {}
@@ -59,6 +69,10 @@ class AristonGateway:
     @property
     def reply_wildcard(self):
         return self._topic(self.requester, "REPLY", "#")
+
+    @property
+    def birth_topic(self):
+        return f"$EDC/{self.account}/{self.mac}/MQTT/BIRTH"
 
     # ----------------------------------------------------------------- TLS
     def _configure_tls(self):
@@ -100,9 +114,23 @@ class AristonGateway:
 
     def _on_connect(self, client, userdata, flags, reason_code, properties=None):
         client.subscribe(self.reply_wildcard, qos=0)
+        if self._on_identity:
+            client.subscribe(self.birth_topic, qos=0)
         self._connected.set()
 
+    def _handle_birth(self, payload: bytes) -> None:
+        try:
+            fields = identity.parse_birth(kura.decode_payload(payload))
+        except Exception:  # noqa: BLE001 - never let a bad payload kill the MQTT thread
+            _LOGGER.debug("unreadable BIRTH message", exc_info=True)
+            return
+        if fields and self._on_identity:
+            self._on_identity(fields)
+
     def _on_message(self, client, userdata, msg):
+        if msg.topic == self.birth_topic:
+            self._handle_birth(msg.payload)
+            return
         req_id = msg.topic.rsplit("/", 1)[-1]
         with self._lock:
             ev = self._events.get(req_id)
@@ -140,13 +168,21 @@ class AristonGateway:
 
     # ----------------------------------------------------------------- public API
     def read(self, codes, timeout=8) -> dict:
-        """Read parameter codes via Menu/Par. Returns {code: raw_value}."""
+        """Read parameter codes via Menu/Par. Returns {code: raw_value}.
+
+        Also updates `limits` from the replies."""
         values: dict = {}
+        found: dict[str, limits.Limits] = {}
         for batch in menu.batch_metrics(codes):
             reply = self._request("GET", "Menu/Par", batch, timeout)
             for name in reply.get("metrics") or {}:
                 if name != "response.code":
                     values[name] = _metric(reply, name)
+            try:
+                found |= limits.decode_reply_body_hex(reply.get("body", ""))
+            except (ValueError, TypeError):  # optional extra: never fail a read
+                _LOGGER.debug("unreadable limits in a Menu/Par reply", exc_info=True)
+        self.limits = {**self.limits, **found}
         return values
 
     def write(self, code, raw, timeout=8) -> int | None:

@@ -54,6 +54,8 @@ class SensorSpec:
     prefix: str = "U_"  # T_ for technical/live reads, U_ for user values
     device_class: str | None = None
     zone: int | None = None  # None = not zone-specific (always shown)
+    counter: bool = False  # lifetime counter: total_increasing, diagnostic
+    icon: str | None = None
 
 
 @dataclass(frozen=True)
@@ -106,6 +108,17 @@ SENSORS = [
     SensorSpec("19.1.1", "Wi-Fi signal", prefix="T_"),
     SensorSpec("8.2.9", "Heating water pressure", "bar", prefix="T_",
                device_class="pressure"),
+    # The boiler's own lifetime counters. Meanings are from Ariston's installer
+    # manual (menu 8.1 "Boiler statistics"). The boiler's screen shows them in
+    # tens; the raw values here are whole hours and counts (see docs/05).
+    SensorSpec("8.1.0", "Burner hours (heating)", "h", prefix="T_",
+               device_class="duration", counter=True),
+    SensorSpec("8.1.1", "Burner hours (DHW)", "h", prefix="T_",
+               device_class="duration", counter=True),
+    SensorSpec("8.1.2", "Flame failures", prefix="T_", counter=True,
+               icon="mdi:fire-alert"),
+    SensorSpec("8.1.3", "Ignition cycles", prefix="T_", counter=True,
+               icon="mdi:fire"),
 ]
 
 # Read-only on/off status (from the T_ technical channel), via the main poll.

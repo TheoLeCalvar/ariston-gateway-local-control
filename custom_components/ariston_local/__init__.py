@@ -2,8 +2,8 @@
 
 Built on the reverse-engineered Menu/Par protocol; see the repo docs/05.
 
-Layout: the pure protocol layer (kura, clock, menu, energy, override, tprog,
-entities) has no Home Assistant imports and is unit-tested standalone;
+Layout: the pure protocol layer (kura, identity, limits, clock, menu, energy,
+override, tprog, entities) has no Home Assistant imports and is unit-tested standalone;
 gateway.py is the blocking MQTT client on top of it; coordinator.py polls it;
 runtime.py holds each entry's state and the shared write actions; the platform
 modules only map that onto HA entities.
@@ -13,9 +13,9 @@ from __future__ import annotations
 import logging
 
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.typing import ConfigType
 
 from .const import (
@@ -28,7 +28,9 @@ from .const import (
     DEFAULT_ACTIVE_ZONES,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    MANUFACTURER,
 )
+from .entity import entry_mac
 from .gateway import AristonGateway
 from .runtime import AristonConfigEntry, AristonRuntimeData
 from .services import async_register_services
@@ -51,9 +53,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: AristonConfigEntry) -> bool:
     data = entry.data
+
+    @callback
+    def _update_device(fields: dict[str, str]) -> None:
+        # The registry keeps these across restarts, which matters because the
+        # gateway only describes itself when it connects (see identity.py).
+        dr.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={(DOMAIN, entry_mac(entry))},
+            manufacturer=MANUFACTURER, **fields)
+
     gateway = AristonGateway(
         data[CONF_HOST], data[CONF_PORT], data[CONF_MAC],
-        cafile=data.get(CONF_CAFILE))
+        cafile=data.get(CONF_CAFILE),
+        on_identity=lambda fields: hass.loop.call_soon_threadsafe(
+            _update_device, fields))
 
     try:
         await hass.async_add_executor_job(gateway.connect)
